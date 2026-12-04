@@ -411,6 +411,35 @@ class KiteConfigPluginFunctionalTest {
     }
 
     @Test
+    fun `the iOS locale list replaces the shared list on iOS`() {
+        write("settings.gradle.kts", "rootProject.name = \"fixture\"")
+        write(
+            "build.gradle.kts",
+            """
+            plugins { id("io.github.yuroyami.kiteconfig") }
+            kiteConfig {
+                appName = "Demo App"
+                version = "1.2.3"
+                appId = "com.demo.app"
+                locales { tags = listOf("en", "fr", "de") }
+                ios { locales { tags = listOf("en", "fr") } }
+            }
+            """.trimIndent(),
+        )
+        write("iosApp/iosApp.xcodeproj/project.pbxproj", pbxProject("Phone"))
+        write("iosApp/iosApp/Info.plist", plist())
+
+        run("kiteApplyIos")
+
+        val plistText = File(projectDir, "iosApp/iosApp/Info.plist").readText()
+        assertTrue(plistText.contains("<string>fr</string>"), plistText)
+        assertFalse(plistText.contains("<string>de</string>"), plistText)
+        val pbx = File(projectDir, "iosApp/iosApp.xcodeproj/project.pbxproj").readText()
+        assertTrue(Regex("""\bfr,""").containsMatchIn(pbx), pbx)
+        assertFalse(Regex("""\bde,""").containsMatchIn(pbx), pbx)
+    }
+
+    @Test
     fun `ambiguous pbxproj fails closed until an application target is selected`() {
         write("settings.gradle.kts", "rootProject.name = \"fixture\"")
         fun build(targetSelector: String) = """

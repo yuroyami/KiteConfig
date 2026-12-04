@@ -759,6 +759,16 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal fun effectiveLocalesFor(p: KitePlatform): Provider<List<String>> =
         platformExtension(p).localesDetails.tags
 
+    /** [effectiveLocalesFor], normalized and de-duplicated. */
+    internal fun canonicalLocalesFor(p: KitePlatform): Provider<List<String>> =
+        effectiveLocalesFor(p).map(::canonicalizeLocales)
+
+    /** Every locale list of the model: the shared one and one per platform block. */
+    internal val localeTagLists: List<org.gradle.api.provider.ListProperty<String>>
+        get() = listOf(localesScope.tags) +
+            listOf(KitePlatform.ANDROID, KitePlatform.IOS, KitePlatform.DESKTOP)
+                .map { platformExtension(it).localesDetails.tags }
+
     private fun anywhere(gate: (KitePlatform) -> Provider<Boolean>): Provider<Boolean> =
         gate(KitePlatform.ANDROID).zip(gate(KitePlatform.IOS)) { a, i -> a || i }
             .zip(gate(KitePlatform.DESKTOP)) { x, d -> x || d }

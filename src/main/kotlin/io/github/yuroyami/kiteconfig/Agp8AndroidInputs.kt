@@ -106,7 +106,7 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
         null
     }
     val localeFilters = if (filterResources) {
-        resolve("the locale filters") { canonicalLocales.get().map(::bcp47ToAndroidQualifier) }
+        resolve("the locale filters") { canonicalLocalesFor(KitePlatform.ANDROID).get().map(::bcp47ToAndroidQualifier) }
     } else {
         null
     }

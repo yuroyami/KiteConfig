@@ -170,30 +170,41 @@ class AgpCompatibilityFunctionalTest {
     }
 
     // The fixture asserts versionName 2.3.4 and versionCode 1002003040. Both must come from
-    // android { version }, not from the shared version.
+    // android { version }, not from the shared version. The resource filter must hold the
+    // android locale list, not the shared one.
     @Test
-    fun `AGP 8_5_2 takes versionName from the android version`() {
+    fun `AGP 8_5_2 takes the version and the locales of the android block`() {
         val result = runMatrixFixture(
             agpVersion = "8.5.2",
             gradleVersion = "8.9",
             localeSeed = "",
-            localeAssertion = "",
+            localeAssertion = """
+                assert dc.resourceConfigurations.contains('en') : dc.resourceConfigurations
+                assert !dc.resourceConfigurations.contains('de') : dc.resourceConfigurations
+            """.trimIndent(),
             rootVersion = "7.7.7",
             androidBlockExtra = "version = '2.3.4'",
+            rootLocales = "['en', 'de']",
+            androidLocalesExtra = "tags = ['en']",
         )
 
         assertTrue(result.output.contains("AGP_MATRIX_OK 8.5.2"), result.output)
     }
 
     @Test
-    fun `AGP 9_5_3 takes versionName from the android version`() {
+    fun `AGP 9_5_3 takes the version and the locales of the android block`() {
         val result = runMatrixFixture(
             agpVersion = "9.5.3",
             gradleVersion = "9.9.3",
             localeSeed = "",
-            localeAssertion = "",
+            localeAssertion = """
+                assert androidExt.androidResources.localeFilters.contains('en') : androidExt.androidResources.localeFilters
+                assert !androidExt.androidResources.localeFilters.contains('de') : androidExt.androidResources.localeFilters
+            """.trimIndent(),
             rootVersion = "7.7.7",
             androidBlockExtra = "version = '2.3.4'",
+            rootLocales = "['en', 'de']",
+            androidLocalesExtra = "tags = ['en']",
         )
 
         assertTrue(result.output.contains("AGP_MATRIX_OK 9.5.3"), result.output)
@@ -564,6 +575,8 @@ class AgpCompatibilityFunctionalTest {
         localeAssertion: String,
         rootVersion: String = "2.3.4",
         androidBlockExtra: String = "",
+        rootLocales: String = "['en', 'pt-BR']",
+        androidLocalesExtra: String = "",
     ): BuildResult {
         publishPluginFixture()
         write(
@@ -601,7 +614,7 @@ class AgpCompatibilityFunctionalTest {
                 version = '$rootVersion'
                 appId = 'dev.matrix.ssot'
                 locales {
-                    tags = ['en', 'pt-BR']
+                    tags = $rootLocales
                 }
                 jvm { target = 17 }
                 modules {
@@ -611,6 +624,7 @@ class AgpCompatibilityFunctionalTest {
                     $androidBlockExtra
                     locales {
                         filterResources = true
+                        $androidLocalesExtra
                     }
                     compileSdk = 35
                     minSdk = 24

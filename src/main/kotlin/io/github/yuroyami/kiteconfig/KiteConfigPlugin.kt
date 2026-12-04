@@ -511,7 +511,8 @@ public class KiteConfigPlugin : Plugin<Project> {
             // This sits below the resilient bail-out on purpose. Finalizing forces
             // the detection convention, which can throw, and kiteDoctor exists to
             // report a broken model rather than die inside configuration.
-            ext.localesScope.tags.finalizeValue()
+            // A platform list falls back to the shared list, so it settles at the same moment.
+            ext.localeTagLists.forEach { it.finalizeValue() }
             if (detectedAndroidProjects.isNotEmpty() && ext.effectiveApplySdkLevels.get()) {
                 validateSdkLevels(
                     ext.android.compileSdk.orNull,
@@ -766,7 +767,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                         "org.jetbrains.kotlin.multiplatform."
                 )
             }
-            if (ext.effectiveFilterAndroidResources.get() && ext.canonicalLocales.get().isEmpty()) {
+            if (ext.effectiveFilterAndroidResources.get() && ext.canonicalLocalesFor(KitePlatform.ANDROID).get().isEmpty()) {
                 throw GradleException(
                     "kiteConfig { android { locales { filterResources } } } requires at least one locale. " +
                         "Configure locales explicitly or add a supported values-<locale> resource directory."
@@ -1034,9 +1035,9 @@ public class KiteConfigPlugin : Plugin<Project> {
             )
             usesNonExemptEncryption.set(ext.effectiveNonExemptEncryption)
             proMotion120Hz.set(ext.effectiveProMotion)
-            locales.set(ext.canonicalLocales)
+            locales.set(ext.canonicalLocalesFor(KitePlatform.IOS))
             propagateLocaleList.set(
-                ext.canonicalLocales.map { it.isNotEmpty() && ext.localesFlowsTo(KitePlatform.IOS).get() },
+                ext.canonicalLocalesFor(KitePlatform.IOS).map { it.isNotEmpty() && ext.localesFlowsTo(KitePlatform.IOS).get() },
             )
             conflictPolicy.set(ext.effectivePlistConflictPolicy)
             dryRun.set(ext.effectiveDryRun)
@@ -1062,7 +1063,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             buildNumber.set(ext.effectiveIosBuildNumber)
             appName.set(ext.effectiveAppNameFor(KitePlatform.IOS))
             bundleId.set(ext.iosBundleId)
-            locales.set(ext.canonicalLocales)
+            locales.set(ext.canonicalLocalesFor(KitePlatform.IOS))
             targetNames.set(ext.effectiveIosTargets)
             iosSharedModuleName.set(ext.effectiveIosSharedModuleName)
             iosPreviousSharedModuleName.set(ext.effectiveIosPreviousSharedModuleName)
@@ -1082,7 +1083,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             propagateAppName.set(ext.effectiveAppNameFor(KitePlatform.IOS).map { ext.appNameFlowsTo(KitePlatform.IOS).get() }.orElse(false))
             propagateBundleId.set(ext.appId.map { ext.appIdFlowsTo(KitePlatform.IOS).get() }.orElse(false))
             propagateLocaleList.set(
-                ext.canonicalLocales.map { it.isNotEmpty() && ext.localesFlowsTo(KitePlatform.IOS).get() }
+                ext.canonicalLocalesFor(KitePlatform.IOS).map { it.isNotEmpty() && ext.localesFlowsTo(KitePlatform.IOS).get() }
             )
             propagateSharedModule.set(ext.effectivePropagateSharedModule)
             propagateLogo.set(ext.effectiveIosLogoInstall)
@@ -1780,7 +1781,7 @@ public class KiteConfigPlugin : Plugin<Project> {
 
     private fun finalizeModel(ext: KiteConfigExtension) {
         modelValues(ext).forEach { value ->
-            if (value === ext.localesScope.tags) {
+            if (ext.localeTagLists.any { it === value }) {
                 // Not finalizeValueOnRead: an early reader would pin an empty list
                 // before locale detection runs. disallowChanges still blocks any
                 // late mutation; projectsEvaluated finalizes the value itself.
