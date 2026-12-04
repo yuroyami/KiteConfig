@@ -32,16 +32,18 @@ fun generateBuildConfig(
 ) {
     outputDir.deleteRecursively()
     if (!buildConfig.enabled) return
+    // Without identity the object holds only the extra fields, so no id and no version is resolved.
+    val identity = buildConfig.includeIdentity
     val source = generateBuildConfigSource(
         packageName = buildConfig.packageName,
         className = buildConfig.className,
-        includeIdentity = true,
-        appName = appName,
-        versionName = version,
-        versionCode = androidVersionCode(resolveBuildNumber(version, rebuild, buildNumber)),
-        androidApplicationId = androidIdOf(appId, androidApplicationId),
-        iosBundleId = iosIdOf(appId, iosBundleId),
-        locales = canonicalizeLocales(locales),
+        includeIdentity = identity,
+        appName = if (identity) appName else "",
+        versionName = if (identity) version.trim() else "",
+        versionCode = if (identity) androidVersionCode(resolveBuildNumber(version, rebuild, buildNumber)) else 0,
+        androidApplicationId = if (identity) androidIdOf(appId, androidApplicationId) else "",
+        iosBundleId = if (identity) iosIdOf(appId, iosBundleId) else "",
+        locales = if (identity) canonicalizeLocales(locales) else emptyList(),
         customFields = fieldLines(buildConfig.fields),
         regeneratedBy = TASK_NAME,
     )

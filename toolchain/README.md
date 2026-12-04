@@ -100,6 +100,7 @@ plugins:
 | `iosBundleId` | `appId` | The iOS bundle id. |
 | `locales` | `[]` | BCP 47 locale tags, such as `en` or `pt-BR`. |
 | `buildConfig.enabled` | `true` | Whether the module gets the generated object. |
+| `buildConfig.includeIdentity` | `true` | Whether the object holds the app name, the version, the ids and the locales. |
 | `buildConfig.packageName` | `kiteconfig.generated` | The package of the generated object. |
 | `buildConfig.className` | `KiteBuildConfig` | The name of the generated object. |
 | `buildConfig.fields` | `{}` | Extra `String` constants, by name. |
@@ -140,6 +141,11 @@ The `sample` and `sample-android` modules in the `toolchain/` folder of the Kite
 
 The plugin writes `KiteBuildConfig` into the build folder and adds it to the module sources.
 It has these values: `appName`, `versionName`, `versionCode`, `androidApplicationId`, `iosBundleId`, `locales`, and one `String` for each entry of `buildConfig.fields`.
+
+These values need both ids and a whole-number build number.
+Set `appId`, or set both `androidApplicationId` and `iosBundleId`.
+A module that has only one id, or a build number such as `1.2.3`, sets `buildConfig.includeIdentity: false`.
+The object then holds only the entries of `buildConfig.fields`.
 
 ```kotlin
 import kiteconfig.generated.KiteBuildConfig

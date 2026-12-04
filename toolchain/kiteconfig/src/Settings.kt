@@ -48,6 +48,13 @@ interface BuildConfigSettings {
      */
     val enabled: Boolean get() = true
 
+    /**
+     * Whether the object holds the app name, the version, the version code, both app ids and the locales.
+     * They need `appId` (or both platform ids) and a whole-number build number.
+     * Set it to false for an object with only [fields].
+     */
+    val includeIdentity: Boolean get() = true
+
     /** The package of the generated object. */
     val packageName: String get() = "kiteconfig.generated"
 
