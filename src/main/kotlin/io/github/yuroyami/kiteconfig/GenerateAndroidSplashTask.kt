@@ -108,7 +108,7 @@ internal abstract class GenerateAndroidSplashTask : DefaultTask() {
             }
             logger.warn(
                 "[kiteConfig] The Android splash has no plate color, so Android 12 keeps the window " +
-                    "background of your theme. Set splash { backgroundColor } or logo { backgroundColor }." +
+                    "background of your theme. Set splash { backgroundColor } or logo { background = color(\"#RRGGBB\") }." +
                     darkNote,
             )
         }

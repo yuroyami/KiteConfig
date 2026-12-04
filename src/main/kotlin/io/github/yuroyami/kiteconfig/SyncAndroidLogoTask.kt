@@ -148,7 +148,7 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
             val hex = backgroundColorHex.get()
             var color = parseLogoBackgroundColor(hex)
             if (color.alpha < 255) {
-                logger.warn("[kiteConfig] logo { backgroundColor } $hex is semi-transparent, so it will be flattened over white to match the iOS icon.")
+                logger.warn("[kiteConfig] The color $hex of logo { background } is semi-transparent, so it will be flattened over white to match the iOS icon.")
                 color = flattenOverWhite(color)
             }
             bgDescription = "color $hex"
@@ -158,14 +158,14 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
             val bgFile = backgroundPng.asFile.orNull
             if (bgFile == null) {
                 throw GradleException(
-                    "[kiteConfig] Android logo requires logo { background } or logo { backgroundColor }.",
+                    "[kiteConfig] Android logo requires logo { background }. Set it to color(\"#RRGGBB\") or to image(file).",
                 )
             }
             if (!bgFile.exists()) {
                 throw GradleException(
                     "[kiteConfig] logo { background } points to a missing file: " +
                         "${displayProjectPath(projectRootDir.asFile.get(), bgFile)}. " +
-                        "Fix the path or configure logo { backgroundColor }.",
+                        "Fix the path or set logo { background = color(\"#RRGGBB\") }.",
                 )
             }
             OwnedOutputSafety.requireInputOutsideOutput(bgFile, resDir, "logo { background }")

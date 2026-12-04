@@ -7,6 +7,7 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.options.Option
 import org.gradle.work.DisableCachingByDefault
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
@@ -57,10 +58,14 @@ internal abstract class KiteConfigCheckTask : KiteConfigDiagnosticTaskBase() {
     }
 
     /** Also fail after writing the report when warnings exist. Default false. */
-    @get:Input abstract val failOnWarnings: Property<Boolean>
+    @get:Input
+    @get:Option(option = "fail-on-warnings", description = "Also fail when a finding is a warning.")
+    abstract val failOnWarnings: Property<Boolean>
 
     /** Machine-readable output format. Default [KiteConfigDiagnosticReportFormat.JSON]. */
-    @get:Input abstract val reportFormat: Property<KiteConfigDiagnosticReportFormat>
+    @get:Input
+    @get:Option(option = "format", description = "The format of the report: JSON or SARIF.")
+    abstract val reportFormat: Property<KiteConfigDiagnosticReportFormat>
 
     /**
      * Report destination. By default this follows [reportFormat] under

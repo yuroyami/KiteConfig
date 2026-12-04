@@ -169,7 +169,6 @@ selected.
 | `debug { appId { suffix } }` | `Property<String>` | Added to the end of each platform's release identifier, for its debug build. |
 | `debug { appName }` | `Property<String>` | The debug build's display name. |
 | `<platform> { debug { ... } }` | block | The same members, for that platform's debug build only. |
-| `ios { deploymentTarget }` | `Property<String>` | Icon-format compatibility assertion, checked only when you declare it. It does not write `IPHONEOS_DEPLOYMENT_TARGET`. |
 
 ### Build numbers and the scheme
 
@@ -182,7 +181,8 @@ kiteConfig {
     version = "1.4.0"
 
     version {
-        scheme { v -> ... }  // optional
+        // optional
+        scheme { v -> (1_000_000 * v.major + 10_000 * v.minor + 100 * v.patch + v.rebuild).toString() }
     }
 }
 ```
@@ -300,7 +300,7 @@ Selectors tell KiteConfig exactly where a value or generated file belongs.
 | `optIns.projects(...)` | Exact KMP projects that may receive Kotlin/Native opt-ins. Without a call, the scope can fall back to `modules.shared`. |
 | `web.ioWorker.projects(...)` | Exact KMP projects that may receive browser-worker source. Without a call, the scope can fall back to `modules.shared`. |
 | `web.ioWorker.targets(...)` | Exact Kotlin/JS targets that use a browser runtime. This list is required when the `ioWorker` block is configured. |
-| `ios.rewrite.targets(...)` | Exact Xcode application targets whose build configurations explicit Xcode sync may change. Without a call, an app-setting update can auto-select only a sole app target. Project-level locales and file-based plist, Podfile, and Swift work use their own scopes and do not require this selector. |
+| `ios.xcodeTargets(...)` | Exact Xcode application targets whose build configurations explicit Xcode sync may change. Without a call, an app-setting update can auto-select only a sole app target. Project-level locales and file-based plist, Podfile, and Swift work use their own scopes and do not require this selector. |
 
 Active selectors are validated and must contain unique entries. Unknown
 projects, projects with the wrong plugin, ambiguous apps, ambiguous Xcode
@@ -628,9 +628,9 @@ It:
 - requires a lossless baseline round trip;
 - can add KiteConfig build-setting references;
 - can manage `ITSAppUsesNonExemptEncryption` through
-  `ios.rewrite.nonExemptEncryption`;
+  `ios { infoPlist { nonExemptEncryption } }`;
 - can manage `CADisableMinimumFrameDurationOnPhone` through
-  `ios.rewrite.proMotion`.
+  `ios { infoPlist { proMotion } }`.
 
 KiteConfig replaces the value of each key that it manages with the value of the build
 script. It leaves every other key alone. No setting changes this rule.
@@ -676,8 +676,8 @@ Android icon installation requires:
 
 - a configured `logo { }` block;
 - `logo.foreground`, a PNG;
-- exactly one of `logo.background`, a PNG, or `logo.backgroundColor`, written as
-  `#RRGGBB` or `#AARRGGBB`;
+- `logo.background`, set to `image(file)` for a PNG or to `color("#RRGGBB")`. A color
+  is written as `#RRGGBB` or `#AARRGGBB`;
 - optionally `logo.overlay`, a PNG drawn over the foreground at the same size
   and position;
 - at most one effective Android application.
@@ -708,7 +708,7 @@ Apple icon installation requires:
 - iOS still selected;
 - a configured `logo { }` block;
 - `logo.foreground`, a PNG;
-- exactly one of `logo.background` or `logo.backgroundColor`;
+- `logo.background`, set to a PNG or to a color;
 - optionally `logo.overlay`, a PNG drawn over the foreground at the same size
   and position;
 - an `IPHONEOS_DEPLOYMENT_TARGET` of 12.0 or newer in the Xcode project, when
@@ -775,7 +775,7 @@ switch; it flows to every platform unless you stop it.
 ```kotlin
 splash {
     image = layout.projectDirectory.file("art/splash.png")   // default: logo { foreground }
-    backgroundColor = "#101014"                              // default: logo { backgroundColor }
+    backgroundColor = "#101014"                              // default: the color of logo { background }
     dark {
         image = layout.projectDirectory.file("art/splash-dark.png")
         backgroundColor = "#000000"
@@ -787,7 +787,7 @@ splash {
 | Member | Default | Notes |
 | --- | --- | --- |
 | `image` | `logo { foreground }` | Art for the launch screen. |
-| `backgroundColor` | `logo { backgroundColor }` | Background behind the art. |
+| `backgroundColor` | the color of `logo { background }` | Background behind the art. |
 | `dark { image }`, `dark { backgroundColor }` | unset | Dark-mode variant. |
 | `android { theme }` | unset | Theme name for the generated Android 12 splash. |
 
@@ -804,18 +804,15 @@ is applied with the rest of the iOS plan. Diagnostics are `KTCNFG090` to `KTCNFG
 | `kiteCheck` | Uses the same checks, writes deterministic JSON or SARIF, then fails on errors or optionally on warnings. |
 | `kitePlan` | Reports selected operations, paths, targets, and policies without changing files. |
 
-Configure the strict CI task from the root build:
+Choose the report of the strict CI task on the command line:
 
-```kotlin
-import io.github.yuroyami.kiteconfig.KiteConfigCheckTask
-import io.github.yuroyami.kiteconfig.KiteConfigDiagnosticReportFormat
-
-tasks.named<KiteConfigCheckTask>("kiteCheck") {
-    reportFormat.set(KiteConfigDiagnosticReportFormat.SARIF)
-    reportFile.set(layout.buildDirectory.file("reports/kiteconfig/diagnostics.sarif"))
-    failOnWarnings.set(true)
-}
+```bash
+./gradlew kiteCheck --format=SARIF --fail-on-warnings
 ```
+
+- `--format=JSON` or `--format=SARIF` sets the format. The default is JSON.
+- `--fail-on-warnings` also fails the task when a finding is a warning.
+- The report is `build/reports/kiteconfig/diagnostics.json` or `diagnostics.sarif`.
 
 Stable diagnostic families are:
 

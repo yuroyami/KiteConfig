@@ -22,9 +22,10 @@ class KdocExampleCompilationTest {
     private data class Example(val source: String, val index: Int, val code: String)
 
     /**
-     * Pull every complete `kiteConfig { }` fence out of the KDoc and the README.
+     * Pull every complete `kiteConfig { }` fence out of the KDoc, the README, the
+     * feature reference and the docs home page.
      *
-     * The README is included because a wrong example there is exactly as
+     * The documents are included because a wrong example there is exactly as
      * misleading as a wrong one in the KDoc, and nothing type-checks prose.
      */
     private fun documentedExamples(): List<Example> {
@@ -37,7 +38,9 @@ class KdocExampleCompilationTest {
             .sortedBy { it.name }
             .toList()
         assertTrue(kotlinSources.any { it.path.startsWith("kiteconfig-core") }, "the core sources were not scanned")
-        val sources = kotlinSources.asSequence() + sequenceOf(File("README.md")).filter(File::isFile)
+        val documents = listOf("README.md", "FEATURES.md", "docs/index.md").map(::File)
+        documents.forEach { assertTrue(it.isFile, "missing document ${it.path}") }
+        val sources = kotlinSources.asSequence() + documents.asSequence()
         sources
             .forEach { file ->
                 var inside = false

@@ -21,8 +21,9 @@ import org.gradle.api.provider.Provider
  * 1. **Facts always flow.** A declared fact reaches every platform found, on every
  *    build, in memory or as files under `build/`. Declaring it is the consent.
  *    `skip()` and `only()` beside the fact are the only flow control.
- * 2. **`rewrite { }` is the only word that acts on YOUR files.** It arms a by-name
- *    task that edits source. [dryRun], [backups], and `onConflict` always apply.
+ * 2. **Only `kiteApply` and [autoApply] change YOUR files.** An ordinary build
+ *    leaves the source tree alone unless [autoApply] is on. [dryRun] and [backups]
+ *    always apply.
  * 3. **One topic, one block.** Platform corners nest inside topics. Platform
  *    blocks hold only platform-exclusive things.
  *
@@ -161,7 +162,7 @@ import org.gradle.api.provider.Provider
  * @see KiteIdScope for identity suffix corners.
  * @see KiteVersionScope for the formula and version corners.
  * @see KiteLocalesScope for the pinned list and the Android res filter.
- * @see KiteConfigLogoExtension for icon art and the armed logo rewrite.
+ * @see KiteConfigLogoExtension for icon art.
  * @see KiteSplashScope for launch-screen art on all three platforms.
  * @see VersionCodeScheme for the build-number formula input.
  */

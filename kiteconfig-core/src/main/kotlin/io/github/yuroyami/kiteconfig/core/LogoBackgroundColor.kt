@@ -9,7 +9,7 @@ private val HEX_RE = Regex("""#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{8}""")
 @InternalKiteCoreApi
 public fun validateLogoBackgroundColorHex(hex: String) {
     require(HEX_RE.matches(hex)) {
-        "logo { backgroundColor } must be #RRGGBB or #AARRGGBB (Android convention, alpha first), got: " +
+        "The color of logo { background } must be #RRGGBB or #AARRGGBB (Android convention, alpha first), got: " +
             diagnosticSafeText(hex, 32)
     }
 }

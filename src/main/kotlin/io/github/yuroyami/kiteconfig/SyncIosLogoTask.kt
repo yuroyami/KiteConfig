@@ -154,7 +154,7 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
             var color = parseLogoBackgroundColor(hex)
             if (color.alpha < 255) {
                 logger.warn(
-                    "[kiteConfig] ${member("backgroundColor")} $hex is semi-transparent. " +
+                    "[kiteConfig] The color $hex of ${member("background")} is semi-transparent. " +
                         "flattening over white because App Store icons must be opaque.",
                 )
                 color = flattenOverWhite(color)
@@ -164,14 +164,14 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
             val bgFile = backgroundPng.asFile.orNull
             if (bgFile == null) {
                 throw GradleException(
-                    "[kiteConfig] iOS logo requires ${member("background")} or ${member("backgroundColor")}.",
+                    "[kiteConfig] iOS logo requires ${member("background")}. Set it to color(\"#RRGGBB\") or to image(file).",
                 )
             }
             if (!bgFile.exists()) {
                 throw GradleException(
                     "[kiteConfig] ${member("background")} points to a missing file: " +
                         "${displayProjectPath(projectRootDir.asFile.get(), bgFile)}. " +
-                        "Fix the path or configure ${member("backgroundColor")}.",
+                        "Fix the path or set ${member("background = color(\"#RRGGBB\")")}.",
                 )
             }
             OwnedOutputSafety.requireInputOutsideOutput(bgFile, outDir, member("background"))

@@ -36,7 +36,28 @@ class MessageHygieneTest {
         "propagateInteropOptIns", "propagateLocaleList", "propagateLogo",
         "propagateSharedModule", "propagateVersion", "sanitizeIosProject",
         "sharedProjectPath", "syncIos", "versionCodeOverride", "versionName",
+        "rewrite {", "logo { backgroundColor", "onConflict", "ios { deploymentTarget",
     )
+
+    /**
+     * Retired spellings as the documents write them. `README.md` is not scanned, because
+     * its upgrade table names the old members on purpose.
+     */
+    private val retiredInDocs = listOf(
+        "rewrite {", "ios.rewrite.", "logo { backgroundColor", "logo.backgroundColor", "onConflict",
+        "deploymentTarget }", "KiteConfigCheckTask", "KiteConfigDiagnosticReportFormat",
+    )
+
+    @Test
+    fun `no reference document names a member that does not exist`() {
+        val offences = listOf("FEATURES.md", "docs/index.md", "toolchain/README.md").flatMap { path ->
+            File(path).readLines().withIndex().flatMap { (index, line) ->
+                retiredInDocs.filter { line.contains(it) }.map { "$path:${index + 1} says \"$it\"" }
+            }
+        }
+
+        assertEquals(emptyList<String>(), offences, offences.joinToString("\n"))
+    }
 
     /**
      * Where an old name may still live inside a string:

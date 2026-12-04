@@ -539,7 +539,7 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         if (oldName == null || newName == null) {
             logger.info(
                 "[kiteConfig] Shared-module migration skipped: call " +
-                    "ios { rewrite { renameSharedModule(from, to) } } " +
+                    "ios { renameSharedModule(from, to) } " +
                     "for an explicit from/to migration. Podfile auto-detection is intentionally disabled."
             )
             return
@@ -626,7 +626,7 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
 
         val colorHex = splashColor.orNull ?: throw GradleException(
             "[kiteConfig] The iOS splash has no plate color. " +
-                "Set splash { backgroundColor } or logo { backgroundColor }.",
+                "Set splash { backgroundColor } or logo { background = color(\"#RRGGBB\") }.",
         )
         val imageFile = splashImage.asFile.orNull ?: throw GradleException(
             "[kiteConfig] The iOS splash has no art. Set splash { image } or logo { foreground }.",

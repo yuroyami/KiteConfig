@@ -32,7 +32,7 @@ import java.io.File
  */
 internal const val DESKTOP_SPLASH_RESOURCE_PATH: String = "common/splash.png"
 
-/** Plate used when neither `splash { backgroundColor }` nor `logo { backgroundColor }` is set. */
+/** Plate used when neither `splash { backgroundColor }` nor a color in `logo { background }` is set. */
 internal const val DESKTOP_SPLASH_FALLBACK_COLOR: String = "#FFFFFF"
 
 private const val DEFAULT_SPLASH_WIDTH = 800
