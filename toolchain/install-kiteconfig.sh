@@ -20,9 +20,9 @@ fail() {
 
 [ -f project.yaml ] || fail "Run this script in the folder that holds project.yaml."
 
-# Replace only a folder that this script installed before.
-if [ -e kiteconfig ] && ! grep -qs "jvm/amper-plugin" kiteconfig/module.yaml; then
-  fail "./kiteconfig exists and is not the KiteConfig plugin module. Move it, then run the script again."
+# Replace only a folder that this script installed before. The script writes this header line.
+if [ -e kiteconfig ] && ! head -n 1 kiteconfig/module.yaml 2>/dev/null | grep -q "^# Installed by install-kiteconfig.sh"; then
+  fail "./kiteconfig exists and this script did not install it. Move it, then run the script again."
 fi
 
 version="${1:-}"
@@ -44,7 +44,7 @@ if [ -n "${KITECONFIG_PLUGIN_DIR:-}" ]; then
 else
   curl -fsSL "$repo/archive/refs/tags/v$version.tar.gz" |
     tar -xz -C "$tmp" "KiteConfig-$version/toolchain/kiteconfig" 2>/dev/null ||
-    fail "Could not download the plugin module of KiteConfig $version. It needs KiteConfig 3.0.0 or newer."
+    fail "Could not download the plugin module of KiteConfig $version. Check the version. Releases before 3.0.0 have no plugin module."
   mv "$tmp/KiteConfig-$version/toolchain/kiteconfig" "$module"
 fi
 rm -rf "$module/build" "$module/test" "$module/testResources"
@@ -94,8 +94,16 @@ if grep -qE "mavenLocal|0\.0\.0-dev" "$tmp/module.yaml" ||
 fi
 mv "$tmp/module.yaml" "$module/module.yaml"
 
-rm -rf kiteconfig
-cp -R "$module" kiteconfig
+# Build the new folder next to the old one, then swap. A failed copy leaves the old folder in place.
+staged="kiteconfig.new.$$"
+retired="kiteconfig.old.$$"
+rm -rf "$staged"
+cp -R "$module" "$staged" || { rm -rf "$staged"; fail "Could not copy the plugin module. Nothing was changed."; }
+if [ -e kiteconfig ]; then
+  mv kiteconfig "$retired"
+fi
+mv "$staged" kiteconfig
+rm -rf "$retired"
 echo "Installed the plugin module of KiteConfig $version in ./kiteconfig."
 
 # project.yaml must list the module under both modules and plugins.
