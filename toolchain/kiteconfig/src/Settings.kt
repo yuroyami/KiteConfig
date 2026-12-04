@@ -42,7 +42,10 @@ interface KiteConfigSettings {
 /** The `plugins: kiteconfig: buildConfig:` block. */
 @Configurable
 interface BuildConfigSettings {
-    /** Whether the module gets the generated object. */
+    /**
+     * Whether the module gets the generated object.
+     * Set it to false in a module that depends on another module with the object.
+     */
     val enabled: Boolean get() = true
 
     /** The package of the generated object. */

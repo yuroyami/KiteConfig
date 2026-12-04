@@ -112,6 +112,29 @@ For example, `4.1.1` with `rebuild: 1` gives `1004001011`.
 Set `buildNumber` when your version does not fit this layout.
 
 To share one block between modules, put it in a module template (a `*.module-template.yaml` file) and list that file under `apply:` in each `module.yaml`.
+Keep `ios:` out of a shared template. `ios.xcodeProject` is relative to the folder of each module, so the `kiteIos` check fails in a module that does not hold the Xcode project.
+
+### More than one module with the plugin
+
+Each module that enables the plugin gets its own `KiteBuildConfig`.
+Two modules of one app must not both generate it, or the Android build stops with `Duplicate class kiteconfig.generated.KiteBuildConfig`.
+Generate the object in one module, usually the shared library.
+In every other module that depends on it, turn the object off:
+
+```yaml
+plugins:
+  kiteconfig:
+    enabled: true
+    appName: Jetzy
+    version: 4.1.1
+    appId: com.example.jetzy
+    buildConfig:
+      enabled: false           # the shared module generates KiteBuildConfig
+    android:
+      checkSettings: true
+```
+
+The `sample` and `sample-android` modules in the `toolchain/` folder of the KiteConfig repository use this setup.
 
 ## The generated object
 
@@ -146,6 +169,7 @@ The check never writes.
 ## The Android settings
 
 Set `android.checkSettings: true` in an `android/app` module.
+When the app depends on a module that generates `KiteBuildConfig`, also set `buildConfig.enabled: false` in the app module (see "More than one module with the plugin").
 Then `./kotlin check` runs the `kiteAndroid` check.
 When a value does not match, the check fails and prints the lines to write:
 
@@ -170,7 +194,7 @@ The check is off by default because the Toolchain does not tell a plugin whether
 ## Work on the plugin in this repository
 
 This directory is a Toolchain project with the plugin and two sample modules.
-`sample` is a library with an Xcode project. `sample-android` is an Android app.
+`sample` is a library with an Xcode project. `sample-android` is an Android app that depends on `sample`.
 
 1. Run `./stage-local-jar.sh`. It builds the Gradle plugin jar as `0.0.0-dev` and installs it into `~/.m2`.
 2. Run `./kotlin test -m kiteconfig`.

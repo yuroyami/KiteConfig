@@ -1,5 +1,9 @@
 product: android/app
 
+# The app reads KiteBuildConfig from the sample module.
+dependencies:
+  - ../sample
+
 settings:
   kotlin:
     version: 2.5.0
@@ -15,5 +19,8 @@ plugins:
     appName: Kite Android Sample
     version: 4.1.0
     appId: io.github.yuroyami.kiteconfig.sampleandroid
+    # The sample module generates KiteBuildConfig. A second copy here is a duplicate class.
+    buildConfig:
+      enabled: false
     android:
       checkSettings: true
