@@ -18,6 +18,61 @@ Gradle Plugin Portal releases.
 - The Kotlin Toolchain plugin module and its samples use Kotlin Toolchain
   0.14.1 and Kotlin 2.5.0.
 - The build uses Gradle 9.9.3, JUnit 6.2.0-M1, Dokka 2.3.0 and CycloneDX 3.6.1.
+- An unsupported Compose Gradle plugin version stops the desktop wiring with
+  `KITECONFIG-COMPAT-008`. Before, only `kiteDoctor` reported it. The supported
+  range is 1.11.0 to 1.13.x, and `ignoreVersionGuards` turns the stop off.
+- The docs site is built from the release tag, so it describes the latest release.
+- The install steps of the Kotlin Toolchain plugin download the install script of
+  a release and check its SHA-256 before the run. Each release publishes the
+  script and its SHA-256 as release files.
+
+### Added
+
+- `kiteCheck` has two command line options: `--format=JSON` or `--format=SARIF`,
+  and `--fail-on-warnings`.
+- Kotlin Toolchain plugin: `buildConfig.includeIdentity: false` leaves the app
+  name, the version, the ids and the locales out of the generated object.
+- Kotlin Toolchain plugin: the install script checks the Kotlin Toolchain version
+  of the project before it changes a file.
+
+### Deprecated
+
+- `PlistConflictPolicy`. No member of the `kiteConfig` block selects a policy.
+  KiteConfig always replaces the `Info.plist` keys that it manages.
+
+### Fixed
+
+- `kiteApply` no longer stops in a project that has no source `Info.plist` at
+  the default path.
+- `android { version }` and `desktop { version }` set the version name of that
+  platform. Before, they changed only its build number.
+- `ios { locales { tags } }` and `android { locales { tags } }` reach their
+  platform. Before, the plugin stored the list and did not read it.
+- `android { jvm { } }` and `desktop { jvm { } }` reach their platform on every
+  supported AGP version.
+- A logo that only one platform block declares is installed on that platform.
+- `web { ioWorker }` with targets or a package, but without `enabled = true`,
+  prints a warning, because it generates nothing.
+- Two source rewrites in one Gradle daemon wait for each other. Before, the
+  second one could fail with `OverlappingFileLockException`.
+- The Xcode project rewrite writes a bundle id or a region with a hyphen in
+  quotes, as Xcode does. A save in Xcode and a sync no longer change the same
+  line back and forth.
+- The error for a shared project without the Kotlin Multiplatform plugin names
+  the project.
+- The docs, the KDoc and the task messages name only DSL members that exist.
+- Kotlin Toolchain plugin: the `kiteIos` check passes when Xcode spells the same
+  value another way.
+- Kotlin Toolchain plugin: `ios.targets` accepts one target name. Several names
+  gave every target the same bundle id.
+- Kotlin Toolchain plugin: the generated object checks the app name, the version
+  and the ids with the rules of the Gradle plugin.
+- Kotlin Toolchain plugin: `kiteSyncIos` keeps its lock file in `.kiteconfig/`
+  of the module, not in a `build/` folder of the module.
+- Kotlin Toolchain plugin: the install script replaces only a folder that it
+  installed before, and it swaps the new folder in one step.
+- The docs describe how two modules of one app share one generated
+  `KiteBuildConfig` in a Kotlin Toolchain project.
 
 ## 3.1.0
 
