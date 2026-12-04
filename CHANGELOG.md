@@ -4,7 +4,7 @@ All notable changes to this project are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions track the
 Gradle Plugin Portal releases.
 
-## Unreleased
+## 3.2.0
 
 ### Changed
 
@@ -43,7 +43,9 @@ Gradle Plugin Portal releases.
 ### Fixed
 
 - `kiteApply` no longer stops in a project that has no source `Info.plist` at
-  the default path.
+  the default path. `kiteDoctor` and `kiteCheck` skip a missing `Info.plist` or
+  Xcode project at the default path too, and report it only when the build
+  script names the path.
 - `android { version }` and `desktop { version }` set the version name of that
   platform. Before, they changed only its build number.
 - `ios { locales { tags } }` and `android { locales { tags } }` reach their
