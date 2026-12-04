@@ -18,8 +18,8 @@ import org.gradle.api.provider.Property
  * }
  * ```
  *
- * Opening the block is the opt-in. `desktop { }` on its own is enough, and every
- * property below already has a working default.
+ * The app identity reaches every Compose desktop application without this block, and
+ * every property below already has a working default. `skip(desktop)` turns the propagation off.
  *
  * ## The three installer families
  *
@@ -69,10 +69,6 @@ public abstract class KiteConfigDesktopExtension : KitePlatformExtension() {
     final override val platform: KitePlatform = KitePlatform.DESKTOP
 
     // --- Gate -----------------------------------------------------------------
-
-
-    /** Set when the enclosing `desktop { }` block is opened. Presence is the opt-in. */
-    internal abstract val configured: Property<Boolean>
 
     // --- Identity -------------------------------------------------------------
 

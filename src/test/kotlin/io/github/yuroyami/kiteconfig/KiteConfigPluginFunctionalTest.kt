@@ -713,6 +713,27 @@ class KiteConfigPluginFunctionalTest {
     }
 
     @Test
+    fun `a configured worker that is not enabled says why nothing is generated`() {
+        write("settings.gradle.kts", "rootProject.name = \"fixture\"")
+        write(
+            "build.gradle.kts",
+            """
+            plugins { id("io.github.yuroyami.kiteconfig") }
+            kiteConfig {
+                web { ioWorker { targets("js") } }
+            }
+            """.trimIndent(),
+        )
+
+        val result = run("help")
+
+        assertTrue(
+            result.output.contains("web { ioWorker { } } is configured but not enabled"),
+            result.output,
+        )
+    }
+
+    @Test
     fun `worker generation fails when no browser target selector is declared`() {
         write("settings.gradle.kts", settingsWithShared())
         write(

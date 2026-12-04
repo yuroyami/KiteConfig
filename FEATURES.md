@@ -467,7 +467,7 @@ or other credentials in it.
 ## Browser Web Worker helper
 
 The optional worker helper is a single-shot API for Kotlin/JS browser targets.
-Configuring `web { ioWorker { } }` turns it on. KiteConfig never guesses that a
+`web { ioWorker { enabled = true } }` turns it on. KiteConfig never guesses that a
 JavaScript target uses a browser.
 
 When enabled, KiteConfig:
@@ -564,7 +564,7 @@ active version's compatibility.
 
 ## Kotlin/Native compiler opt-ins
 
-Native opt-ins are off until you configure `optIns { }`. When configured,
+Native opt-ins are off until `optIns { }` adds a marker or sets `enabled = true`. When on,
 selected native compilations receive these markers:
 
 - `kotlinx.cinterop.ExperimentalForeignApi`

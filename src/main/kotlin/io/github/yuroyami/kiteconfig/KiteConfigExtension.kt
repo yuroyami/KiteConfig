@@ -101,7 +101,7 @@ import org.gradle.api.provider.Provider
  *         linuxPackageName = "jetzy"
  *     }
  *
- *     web { ioWorker { targets("js") } }
+ *     web { ioWorker { enabled = true; targets("js") } }
  *
  *     buildConfig {                      // presence generates into build/
  *         packageName = "com.example.jetzy"
@@ -599,7 +599,6 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
 
     /** Add opt-in markers to the selected Kotlin/Native compilations. */
     public fun optIns(action: Action<in KiteConfigNativeOptInsExtension>) {
-        optInsDeclared.set(true)
         action.execute(optIns)
     }
 
@@ -614,28 +613,27 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
      * Generated runtime constants for `commonMain`. Configure with
      * `kiteConfig { buildConfig { } }`.
      *
-     * Configuring this block turns generation on.
+     * Generation turns on when the block declares a field or sets `enabled = true`.
      */
     public val buildConfig: KiteConfigBuildConfigExtension
         get() = nested()
 
     /** Generate a Kotlin object of public runtime configuration. */
     public fun buildConfig(action: Action<in KiteConfigBuildConfigExtension>) {
-        buildConfigDeclared.set(true)
         action.execute(buildConfig)
     }
 
     /**
      * Compose Desktop settings. Configure with `kiteConfig { desktop { } }`.
      *
-     * Opening this block turns desktop propagation on.
+     * The app identity reaches every Compose desktop application without this block.
+     * Use the block to change desktop values. `skip(desktop)` turns the propagation off.
      */
     public val desktop: KiteConfigDesktopExtension
         get() = nested()
 
     /** Apply app identity, versions, and installer values to Compose Desktop. */
     public fun desktop(action: Action<in KiteConfigDesktopExtension>) {
-        desktop.configured.set(true)
         action.execute(desktop)
     }
 
@@ -735,8 +733,6 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal abstract val backupsOverride: Property<Boolean>
 
     internal abstract val logoConfigured: Property<Boolean>
-    internal abstract val optInsDeclared: Property<Boolean>
-    internal abstract val buildConfigDeclared: Property<Boolean>
 
     internal val effectiveAppName: Provider<String>
         get() = appName

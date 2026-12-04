@@ -19,15 +19,16 @@ import org.gradle.api.provider.Property
  * where those markers actually resolve. The annotations leave your call sites
  * and your shared code is never edited.
  *
- * An empty `optIns { }` already does useful work. Opening the block turns
- * the feature on, and the built-in set covers the usual interop cases.
+ * The feature turns on when you add a marker or set `enabled = true`. The built-in
+ * set covers the usual interop cases. An empty `optIns { }` does nothing.
  *
  * ## What ends up on the compiler command line
  *
  * | You write | Markers applied |
  * |---|---|
  * | no block at all | none, the feature is off |
- * | `optIns { }` | the built-in interop set |
+ * | `optIns { }` | none, an empty block is not a request |
+ * | `optIns { enabled = true }` | the built-in interop set |
  * | `optIns { add("x") }` | the built-in set plus `x` |
  * | `optIns { builtIns = false; add("x") }` | only `x` |
  *

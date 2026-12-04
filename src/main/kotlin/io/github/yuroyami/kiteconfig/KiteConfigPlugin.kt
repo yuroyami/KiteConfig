@@ -284,6 +284,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             // and a build that loses it says only that a property could not be read.
             collectModelFailures(ext).firstOrNull()?.let { throw it }
             finalizeModel(ext)
+            warnAboutDisabledIoWorker(target, ext)
         }
 
         val detectedAndroidApplications = linkedSetOf<String>()
@@ -1313,6 +1314,19 @@ public class KiteConfigPlugin : Plugin<Project> {
         })
     }
 
+    /** Targets or a package without `enabled = true` generate nothing, so say it once. */
+    private fun warnAboutDisabledIoWorker(root: Project, ext: KiteConfigExtension) {
+        val worker = ext.web.ioWorker
+        val configured = worker.targets.get().isNotEmpty() || worker.projects.get().isNotEmpty() ||
+            worker.packageName.isPresent
+        if (configured && !ext.effectiveIoWorkerEnabled.get()) {
+            root.logger.warn(
+                "[kiteConfig] web { ioWorker { } } is configured but not enabled, so no worker is generated. " +
+                    "Add enabled = true to the block.",
+            )
+        }
+    }
+
     /**
      * The platform whose `jvm { }` values [project] takes: Android for a module with an
      * Android plugin, desktop for a Compose desktop application, otherwise none (the shared values).
@@ -1868,12 +1882,11 @@ public class KiteConfigPlugin : Plugin<Project> {
             ext.autoApply, ext.desktop.desktopLogo.roundMac,
             ext.optIns.builtIns, ext.optIns.markers, ext.optIns.projects,
         ) + listOf(
-            ext.web.ioWorker.declared,
             ext.web.ioWorker.targets, ext.web.ioWorker.projects, ext.web.ioWorker.packageName,
             ext.buildConfig.packageName, ext.buildConfig.className,
             ext.buildConfig.includeIdentity, ext.buildConfig.allowBuildCache, ext.buildConfig.fields,
         ) + listOf(
-            ext.desktop.configured, ext.desktop.linuxPackageName,
+            ext.desktop.linuxPackageName,
             ext.desktop.deriveUpgradeUuid, ext.modules.desktopApps,
         ) + debugModelValues(ext.debug) +
             debugModelValues(ext.android.androidDebug) + listOf(ext.android.androidDebug.buildTypes) +

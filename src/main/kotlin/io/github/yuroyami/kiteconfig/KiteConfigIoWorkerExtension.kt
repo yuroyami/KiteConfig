@@ -11,6 +11,7 @@ import org.gradle.api.provider.Property
  * kiteConfig {
  *     web {
  *         ioWorker {
+ *             enabled = true
  *             targets("js")
  *             packageName = "com.acme.app.generated"
  *         }
@@ -18,7 +19,8 @@ import org.gradle.api.provider.Property
  * }
  * ```
  *
- * Opening this block turns generation on. KiteConfig then writes a
+ * `enabled = true` turns generation on. Naming targets or a package does not.
+ * KiteConfig then writes a
  * `kiteConfigOffload` function into each listed target's source set, so the plain
  * `js` target gets it in `jsMain`. The function runs one JavaScript job on a
  * throwaway worker, waits for the answer, and terminates the worker.
@@ -59,10 +61,6 @@ public abstract class KiteConfigIoWorkerExtension {
      * is configuration, not a request for the feature.
      */
     public abstract val enabled: Property<Boolean>
-
-
-    /** Set when the enclosing `ioWorker { }` block is opened. Presence is the opt-in. */
-    internal abstract val declared: Property<Boolean>
 
     /**
      * Exact Kotlin/JS target names that run in a browser.

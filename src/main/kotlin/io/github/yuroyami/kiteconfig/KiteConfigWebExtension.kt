@@ -40,9 +40,8 @@ public abstract class KiteConfigWebExtension {
     public val ioWorker: KiteConfigIoWorkerExtension
         get() = (this as ExtensionAware).extensions.getByType(KiteConfigIoWorkerExtension::class.java)
 
-    /** Configure the nested worker helper model. Opening the block turns it on. */
+    /** Configure the nested worker helper model. Set `enabled = true` in it to turn it on. */
     public fun ioWorker(action: Action<in KiteConfigIoWorkerExtension>) {
-        ioWorker.declared.set(true)
         action.execute(ioWorker)
     }
 }

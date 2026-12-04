@@ -30,7 +30,8 @@ import javax.inject.Inject
  * }
  * ```
  *
- * Opening this block turns generation on. KiteConfig writes one Kotlin object into
+ * Declaring a field turns generation on, and so does `enabled = true`. An empty block
+ * generates nothing. KiteConfig writes one Kotlin object into
  * the shared project's `commonMain`, so every platform reads the same constants
  * without an `expect` and `actual` pair.
  *
