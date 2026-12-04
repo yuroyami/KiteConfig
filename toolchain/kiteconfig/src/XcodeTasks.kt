@@ -51,7 +51,9 @@ fun syncXcodeProject(
         return
     }
     applyTextRewritePlan(root, listOf(plan), backup = true, dryRun = false, logger = ConsoleLog, lockDirectoryPath = LOCK_DIRECTORY)
-    println("[kiteconfig] Updated ${result.changedSettings.sorted().joinToString()} in ${pbxproj.path}.")
+    // A sync can also only respell a value, for example add the quotes that Xcode writes.
+    val written = (result.changedSettings + result.reformattedSettings).sorted().joinToString()
+    println("[kiteconfig] Updated $written in ${pbxproj.path}.")
 }
 
 /** Fails when [syncXcodeProject] would change the Xcode project. It never writes. */

@@ -159,8 +159,9 @@ jobs:
           path: |
             ~/Library/Caches/JetBrains/Kotlin
             ~/.konan
+          # No restore-keys: an older cache would carry the files of older toolchain
+          # versions into each new cache, and the cache would only grow.
           key: kotlin-toolchain-${{ runner.os }}-${{ hashFiles('toolchain/kotlin', 'toolchain/project.yaml', 'toolchain/**/module.yaml', 'toolchain/**/plugin.yaml') }}
-          restore-keys: kotlin-toolchain-${{ runner.os }}-
 
       - name: Install the plugin jar into the local Maven repository
         working-directory: toolchain
@@ -175,6 +176,8 @@ jobs:
         run: |
           ./kotlin build
           ./kotlin check
+          # The sample is in sync, so the command must leave the tracked file as it is.
+          ./kotlin do kiteSyncIos
 
       # Users install the plugin with install-kiteconfig.sh. Run it the same way in a new
       # project outside the checkout, against the latest release and the published jar.

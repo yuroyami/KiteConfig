@@ -110,7 +110,7 @@ echo "Installed the plugin module of KiteConfig $version in ./kiteconfig."
 if ! awk '
   /^[^[:space:]#-][^:]*:/ { section = $1 }
   section == "modules:" && /^[[:space:]]*-[[:space:]]*(\.\/)?kiteconfig[[:space:]]*$/ { listed = 1 }
-  section == "plugins:" && /^[[:space:]]*-[[:space:]]*\.\/kiteconfig[[:space:]]*$/ { registered = 1 }
+  section == "plugins:" && /^[[:space:]]*-[[:space:]]*(\.\/|\/\/)kiteconfig[[:space:]]*$/ { registered = 1 }
   END { exit !(listed && registered) }
 ' project.yaml; then
   cat <<'HINT'
