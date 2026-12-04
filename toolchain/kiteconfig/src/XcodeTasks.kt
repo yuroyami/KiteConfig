@@ -12,8 +12,11 @@ import org.jetbrains.amper.plugins.ExecutionAvoidance
 import org.jetbrains.amper.plugins.TaskAction
 import java.io.File
 
-/** The toolchain cleans `build/`, so the rewrite lock lives there. */
-private const val LOCK_DIRECTORY = "build/kiteconfig"
+/**
+ * The rewrite lock lives in `.kiteconfig/` of the module. The toolchain keeps one build folder
+ * at the project root, so a `build/` folder inside a module would never be cleaned.
+ */
+internal const val LOCK_DIRECTORY = ".kiteconfig"
 
 private object ConsoleLog : KiteLog {
     override fun lifecycle(message: String) = println(message)

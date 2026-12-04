@@ -165,7 +165,8 @@ Set `ios.xcodeProject`, then run this command:
 
 The command writes `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`, `PRODUCT_BUNDLE_IDENTIFIER` and the known regions into `project.pbxproj`.
 It keeps a backup next to the file, as `project.pbxproj.kiteconfig.bak`.
-Add `*.kiteconfig.bak` to your `.gitignore`.
+It also creates a `.kiteconfig/` folder in the module, for a lock file.
+Add `*.kiteconfig.bak` and `.kiteconfig/` to your `.gitignore`.
 Commit the changed `project.pbxproj`.
 
 The `kiteIos` check runs in `./kotlin check`.

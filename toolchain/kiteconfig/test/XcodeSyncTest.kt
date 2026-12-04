@@ -45,6 +45,14 @@ class XcodeSyncTest {
     }
 
     @Test
+    fun `a sync keeps its lock in the kiteconfig folder and creates no build folder`() {
+        val root = project()
+        sync(root)
+        assertTrue(Files.isDirectory(root.resolve(".kiteconfig")), "the lock folder is missing")
+        assertTrue(!Files.exists(root.resolve("build")), "a sync must not create a build folder in the module")
+    }
+
+    @Test
     fun `a second sync changes no byte`() {
         val root = project()
         sync(root)
