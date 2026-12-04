@@ -27,16 +27,33 @@ So a version gives the same build number in both.
 This needs KiteConfig 3.0.0 or newer.
 
 1. Open a terminal in the folder that holds `project.yaml`.
-2. Run the install script:
+2. Download the install script of the latest release and its checksum:
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/yuroyami/KiteConfig/main/toolchain/install-kiteconfig.sh | bash
+   curl -fsSLO https://github.com/yuroyami/KiteConfig/releases/latest/download/install-kiteconfig.sh
+   ```
+
+   ```bash
+   curl -fsSLO https://github.com/yuroyami/KiteConfig/releases/latest/download/install-kiteconfig.sh.sha256
+   ```
+
+3. Check the download. The command prints `install-kiteconfig.sh: OK`:
+
+   ```bash
+   shasum -a 256 -c install-kiteconfig.sh.sha256
+   ```
+
+4. Read the script. It installs build logic into your project.
+5. Run the script:
+
+   ```bash
+   bash install-kiteconfig.sh
    ```
 
    The script installs the plugin module of the latest release in `./kiteconfig`.
-   To install one release, end the command with `bash -s 3.1.0` instead of `bash`.
+   To install one release, run `bash install-kiteconfig.sh 3.1.0`.
 
-3. Add the module to `project.yaml`, under both `modules` and `plugins`.
+6. Add the module to `project.yaml`, under both `modules` and `plugins`.
    The script prints these lines when they are missing:
 
    ```yaml
@@ -48,8 +65,8 @@ This needs KiteConfig 3.0.0 or newer.
      - ./kiteconfig
    ```
 
-4. Enable the plugin in each module that needs it, as shown in the next section.
-5. Commit the `kiteconfig/` folder with your project.
+7. Enable the plugin in each module that needs it, as shown in the next section.
+8. Commit the `kiteconfig/` folder with your project.
 
 ### Update the plugin
 
@@ -65,13 +82,10 @@ Do not edit the files in `./kiteconfig`, because the next update replaces them.
 - It replaces `./kiteconfig` only when that folder holds the KiteConfig plugin module.
 
 The script needs `bash`, `curl` and `tar`. On Windows, run it in Git Bash.
-To read the script before you run it, download it first:
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/yuroyami/KiteConfig/main/toolchain/install-kiteconfig.sh
-```
-
-Then run `bash install-kiteconfig.sh`.
+Each release from 3.2.0 on publishes the script and its SHA-256 as release files.
+To get the script of one release, replace `latest/download` in the two addresses with `download/v<version>`.
+For an older release, download the script from the tag: `https://raw.githubusercontent.com/yuroyami/KiteConfig/v<version>/toolchain/install-kiteconfig.sh`.
 
 ## The settings block
 

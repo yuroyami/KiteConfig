@@ -123,4 +123,35 @@ class ReleaseScriptsTest {
         assertEquals(1, result.exitCode, result.output)
         assertTrue("Not published yet" in result.output, result.output)
     }
+
+    @Test
+    fun `the staged install script matches its checksum file`() {
+        val out = File(work, "install-script")
+        val stage = ProcessBuilder("bash", File(scripts, "stage-install-script.sh").path, out.path)
+            .directory(File(".").absoluteFile)
+            .redirectErrorStream(true)
+            .start()
+        assertEquals(0, stage.waitFor(), stage.inputStream.bufferedReader().readText())
+
+        assertEquals(
+            File("toolchain/install-kiteconfig.sh").readText(),
+            File(out, "install-kiteconfig.sh").readText(),
+        )
+        // A user runs this command next to the two downloaded files.
+        val check = ProcessBuilder("shasum", "-a", "256", "-c", "install-kiteconfig.sh.sha256")
+            .directory(out)
+            .redirectErrorStream(true)
+            .start()
+        val output = check.inputStream.bufferedReader().readText()
+        assertEquals(0, check.waitFor(), output)
+        assertTrue(output.contains("install-kiteconfig.sh: OK"), output)
+    }
+
+    @Test
+    fun `the publish workflow uploads the install script and its checksum`() {
+        val workflow = File(".github/workflows/publish.yml").readText()
+        assertTrue(workflow.contains(".github/scripts/stage-install-script.sh build/install-script"), workflow)
+        assertTrue(workflow.contains("build/install-script/install-kiteconfig.sh \\"), workflow)
+        assertTrue(workflow.contains("build/install-script/install-kiteconfig.sh.sha256 \\"), workflow)
+    }
 }

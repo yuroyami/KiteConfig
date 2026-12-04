@@ -253,7 +253,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          .github/scripts/stage-install-script.sh build/install-script
           .github/scripts/publish-github-release.sh "$GITHUB_REF_NAME" "KiteConfig $KITE_CONFIG_VERSION" \
+            build/install-script/install-kiteconfig.sh \
+            build/install-script/install-kiteconfig.sh.sha256 \
             build/libs/*.jar \
             build/libs/*.asc \
             build/artifact-checksums.sha256 \
