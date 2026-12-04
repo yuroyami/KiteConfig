@@ -450,7 +450,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                     diagnosticBoolean { ext.appIdFlowsAnywhere().get() && ext.appId.isPresent } ||
                     diagnosticBoolean {
                         ext.effectivePropagateVersion.get() &&
-                            (ext.effectiveVersion.isPresent || ext.effectiveAndroidVersionCode.isPresent)
+                            (ext.effectiveVersionFor(KitePlatform.ANDROID).isPresent || ext.effectiveAndroidVersionCode.isPresent)
                     } ||
                     diagnosticBoolean { ext.effectiveApplySdkLevels.get() && listOf(
                         ext.android.compileSdk,
@@ -539,7 +539,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                 (ext.appNameFlowsAnywhere().get() && ext.effectiveAppName.isPresent) ||
                     (ext.appIdFlowsAnywhere().get() && ext.appId.isPresent) ||
                     (ext.effectivePropagateVersion.get() &&
-                        (ext.effectiveVersion.isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
+                        (ext.effectiveVersionFor(KitePlatform.ANDROID).isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
                     ext.effectiveFilterAndroidResources.get()
             val usesApplicationSelection = needsApplicationSelection || ext.effectiveAndroidLogoInstall.get()
             val selectedApplications = if (usesApplicationSelection) {
@@ -624,7 +624,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                 (ext.appNameFlowsAnywhere().get() && ext.effectiveAppName.isPresent) ||
                     (ext.appIdFlowsAnywhere().get() && ext.appId.isPresent) ||
                     (ext.effectivePropagateVersion.get() &&
-                        (ext.effectiveVersion.isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
+                        (ext.effectiveVersionFor(KitePlatform.ANDROID).isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
                     (ext.effectiveApplySdkLevels.get() && listOf(
                         ext.android.compileSdk,
                         ext.android.minSdk,
@@ -1559,10 +1559,16 @@ public class KiteConfigPlugin : Plugin<Project> {
                     (ext.appNameFlowsAnywhere().get() && ext.effectiveAppName.isPresent) ||
                         (ext.appIdFlowsAnywhere().get() && ext.appId.isPresent) ||
                         (ext.effectivePropagateVersion.get() &&
-                            (ext.effectiveVersion.isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
+                            (ext.effectiveVersionFor(KitePlatform.ANDROID).isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
                         ext.effectiveFilterAndroidResources.get() || ext.effectiveAndroidLogoInstall.get()
                 if (usesAppName) ext.effectiveAppName.orNull?.let(::validateAppName)
-                if (usesVersion) ext.effectiveVersion.orNull?.let(::validateVersionName)
+                if (usesVersion) {
+                    ext.effectiveVersion.orNull?.let(::validateVersionName)
+                    // A platform can show its own version, so each one gets the same check.
+                    listOf(KitePlatform.ANDROID, KitePlatform.IOS, KitePlatform.DESKTOP).forEach { platform ->
+                        ext.effectiveVersionFor(platform).orNull?.let(::validateVersionName)
+                    }
+                }
                 if ((ext.effectivePropagateVersion.get() || buildConfigIdentity) &&
                     ext.effectiveVersion.isPresent && !ext.effectiveAndroidVersionCode.isPresent
                 ) {

@@ -181,9 +181,10 @@ internal object DesktopWiring {
             }
         }
         project.wireValueGroup(resilient, "the desktop package version") {
-            if (ext.versionFlowsTo(KitePlatform.DESKTOP).get() && ext.effectiveVersion.isPresent) {
+            val platformVersion = ext.effectiveVersionFor(KitePlatform.DESKTOP)
+            if (ext.versionFlowsTo(KitePlatform.DESKTOP).get() && platformVersion.isPresent) {
                 val formats = distributions.targetFormats.mapTo(mutableSetOf()) { it.name }
-                val applied = validateDesktopPackageVersion(ext.effectiveVersion.get(), formats)
+                val applied = validateDesktopPackageVersion(platformVersion.get(), formats)
                 drift.observe("packageVersion", distributions.packageVersion, applied)
                 distributions.packageVersion = applied
             }

@@ -1995,6 +1995,32 @@ class KiteConfigPluginFunctionalTest {
     }
 
     @Test
+    fun `the desktop package version follows the desktop version`() {
+        write("settings.gradle.kts", settingsWithSharedAndDesktop(":desktopApp"))
+        write("build.gradle.kts", desktopRootBuild("desktop { version = \"2.0.0\" }"))
+        write("shared/build.gradle.kts", sharedJvmModule())
+        write(
+            "desktopApp/build.gradle.kts",
+            """
+            ${composeModulePlugins()}
+            compose.desktop { application { mainClass = "MainKt" } }
+            tasks.register("printDesktopVersion") {
+                val distributions = compose.desktop.application.nativeDistributions
+                doLast {
+                    println("PACKAGE_VERSION=" + distributions.packageVersion)
+                    println("BUILD_VERSION=" + distributions.macOS.packageBuildVersion)
+                }
+            }
+            """.trimIndent(),
+        )
+
+        val result = run(":desktopApp:printDesktopVersion")
+
+        assertTrue(result.output.contains("PACKAGE_VERSION=2.0.0"), result.output)
+        assertTrue(result.output.contains("BUILD_VERSION=1002000000"), result.output)
+    }
+
+    @Test
     fun `the native application receives the same identity as the JVM application`() {
         write("settings.gradle.kts", settingsWithSharedAndDesktop(":nativeApp"))
         write("build.gradle.kts", desktopRootBuild("desktop { appId { suffix = \".desktop\" } }"))

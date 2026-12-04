@@ -169,6 +169,36 @@ class AgpCompatibilityFunctionalTest {
         assertDriftWarnings(result)
     }
 
+    // The fixture asserts versionName 2.3.4 and versionCode 1002003040. Both must come from
+    // android { version }, not from the shared version.
+    @Test
+    fun `AGP 8_5_2 takes versionName from the android version`() {
+        val result = runMatrixFixture(
+            agpVersion = "8.5.2",
+            gradleVersion = "8.9",
+            localeSeed = "",
+            localeAssertion = "",
+            rootVersion = "7.7.7",
+            androidBlockExtra = "version = '2.3.4'",
+        )
+
+        assertTrue(result.output.contains("AGP_MATRIX_OK 8.5.2"), result.output)
+    }
+
+    @Test
+    fun `AGP 9_5_3 takes versionName from the android version`() {
+        val result = runMatrixFixture(
+            agpVersion = "9.5.3",
+            gradleVersion = "9.9.3",
+            localeSeed = "",
+            localeAssertion = "",
+            rootVersion = "7.7.7",
+            androidBlockExtra = "version = '2.3.4'",
+        )
+
+        assertTrue(result.output.contains("AGP_MATRIX_OK 9.5.3"), result.output)
+    }
+
     @Test
     fun `AGP 9_5_3 and KGP 2_4_0 configure a KMP-native Android library with cache reuse`() {
         assertKmpNativeAndroidLibrary(kgpVersion = "2.4.0")
@@ -532,6 +562,8 @@ class AgpCompatibilityFunctionalTest {
         gradleVersion: String,
         localeSeed: String,
         localeAssertion: String,
+        rootVersion: String = "2.3.4",
+        androidBlockExtra: String = "",
     ): BuildResult {
         publishPluginFixture()
         write(
@@ -566,7 +598,7 @@ class AgpCompatibilityFunctionalTest {
 
             kiteConfig {
                 appName = 'Matrix App'
-                version = '2.3.4'
+                version = '$rootVersion'
                 appId = 'dev.matrix.ssot'
                 locales {
                     tags = ['en', 'pt-BR']
@@ -576,6 +608,7 @@ class AgpCompatibilityFunctionalTest {
                     androidApps(':app')
                 }
                 android {
+                    $androidBlockExtra
                     locales {
                         filterResources = true
                     }

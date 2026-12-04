@@ -71,8 +71,9 @@ internal object ClassicAndroidWiring {
                     if (ext.versionFlowsTo(KitePlatform.ANDROID).get()) {
                         // versionName and versionCode are independent. A lone
                         // versionCodeOverride still increments the build number.
-                        if (ext.effectiveVersion.isPresent) {
-                            val applied = ext.effectiveVersion.get()
+                        val platformVersion = ext.effectiveVersionFor(KitePlatform.ANDROID)
+                        if (platformVersion.isPresent) {
+                            val applied = platformVersion.get()
                             drift.observe("versionName", dc.versionName, applied)
                             dc.versionName = applied
                         }

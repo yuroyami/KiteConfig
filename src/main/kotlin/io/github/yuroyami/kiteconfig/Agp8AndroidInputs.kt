@@ -124,7 +124,7 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
         applyApplicationId = applyApplicationId,
         applicationId = applicationId,
         applyVersion = applyVersion,
-        versionName = if (applyVersion) resolve("the version values") { effectiveVersion.orNull } else null,
+        versionName = if (applyVersion) resolve("the version values") { effectiveVersionFor(KitePlatform.ANDROID).orNull } else null,
         versionCode = if (applyVersion) resolve("the version values") { effectiveAndroidVersionCode.orNull } else null,
         applyAppName = appScoped &&
             (resolve("the appName placeholder") { appNameFlowsTo(KitePlatform.ANDROID).get() && effectiveAppNameFor(KitePlatform.ANDROID).isPresent } ?: false),
