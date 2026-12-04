@@ -50,7 +50,8 @@ class ApplyWithoutInfoPlistTest {
 
         val result = runner("kiteApply").buildAndFail()
 
-        assertTrue(result.output.contains("ios/Missing.plist"), result.output)
+        // Windows prints the path with backslashes, so the check names only the file.
+        assertTrue(result.output.contains("Missing.plist"), result.output)
         assertTrue(result.output.contains("points at a file that does not exist"), result.output)
         assertFalse(result.output.contains("disable ios { infoPlist }"), result.output)
     }
