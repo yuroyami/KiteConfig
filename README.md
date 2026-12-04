@@ -492,8 +492,8 @@ from Xcode.
 
 A project that builds with the Kotlin Toolchain (`./kotlin`, `project.yaml` and `module.yaml`) can use a KiteConfig plugin module instead of the Gradle plugin.
 It generates `KiteBuildConfig`, writes the Xcode project and checks the Android settings.
-It does not install icons or launch screens yet.
-See [toolchain/README.md](toolchain/README.md).
+It lacks many features of the Gradle plugin.
+See the [feature table](toolchain/README.md#what-the-plugin-can-and-cannot-do) and the setup in [toolchain/README.md](toolchain/README.md).
 
 ## Common questions
 

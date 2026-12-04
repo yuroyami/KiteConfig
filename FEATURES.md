@@ -889,9 +889,8 @@ It provides:
 - the `kiteIos` check, which fails when `project.pbxproj` does not match;
 - the opt-in `kiteAndroid` check, which compares `settings: android:` with the plugin block.
 
-A Toolchain plugin cannot change module settings, so the plugin cannot set the Android `applicationId`, `versionCode` or `versionName`.
-It has no icons, launch screens, `Info.plist` changes, desktop packaging or diagnostics.
-See [toolchain/README.md](toolchain/README.md) for the setup.
+The plugin lacks many features of the Gradle plugin.
+[toolchain/README.md](toolchain/README.md#what-the-plugin-can-and-cannot-do) has a table with one row for each feature, and the setup.
 
 ## Current limitations
 

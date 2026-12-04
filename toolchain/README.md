@@ -11,16 +11,38 @@ The plugin reads one `plugins: kiteconfig:` block in a `module.yaml` and does th
 The Gradle plugin and this plugin share the same code for these jobs.
 So a version gives the same build number in both.
 
-## What the plugin cannot do yet
+## What the plugin can and cannot do
 
-- **It cannot set the Android settings.**
-  A Toolchain plugin cannot change module settings.
-  You write `applicationId`, `versionCode` and `versionName` yourself, and the `kiteAndroid` check compares them with the block.
-- **It cannot be loaded from a repository.**
-  The Toolchain loads plugins only from modules inside the project.
-  So the plugin module lives in your project, and `install-kiteconfig.sh` copies it there and keeps it up to date.
-- **It has no icons, launch screens, `Info.plist` changes, desktop packaging or `kiteDoctor`.**
-  Use the Gradle plugin for these jobs.
+The table has one row for each feature of the Gradle plugin.
+"Has" means that this plugin does the same job. "Partly" means a smaller job. "Lacks" means that you use the Gradle plugin for it, or do it by hand.
+
+| Feature of the Gradle plugin | This plugin | Notes |
+|---|---|---|
+| Version and default build number | Has | The same code computes the build number. |
+| Exact build number | Has | Set `buildNumber`. |
+| Custom build number schemes | Lacks | Only the default layout and an exact `buildNumber`. |
+| Generated `KiteBuildConfig` object | Partly | `String` fields only. |
+| Xcode project: version, build number, bundle id | Has | `./kotlin do kiteSyncIos` writes them. |
+| Locales in the Xcode project | Partly | Writes `knownRegions` only. You add `CFBundleLocalizations` to `Info.plist` yourself. |
+| Locale discovery from the resources | Lacks | Write the list in `locales`. |
+| Android locale filter | Lacks | |
+| Android `applicationId`, `versionCode`, `versionName` | Partly | A Toolchain plugin cannot change module settings. You write the values, and the `kiteAndroid` check compares them with the block. |
+| Android SDK levels, NDK version and JVM levels | Lacks | Set them under `settings:` in `module.yaml`. |
+| Android manifest overlay for the app name | Lacks | Set the label in your `AndroidManifest.xml`. |
+| A version or a locale list for one platform only | Lacks | Only the app id has a setting for each platform. |
+| Debug variants (name, id suffix, icons) | Lacks | |
+| `Info.plist` changes | Lacks | |
+| Shared-module rename in the Xcode project | Lacks | |
+| App icons and launch screens | Lacks | |
+| Desktop packaging | Lacks | |
+| Browser Web Worker helper | Lacks | |
+| Kotlin/Native compiler opt-ins | Lacks | Set them under `settings: kotlin:` in `module.yaml`. |
+| `autoApply` | Lacks | The Xcode project changes only when you run `./kotlin do kiteSyncIos`. |
+| `kiteDoctor` and reports | Lacks | The `kiteIos` and `kiteAndroid` checks report a difference. |
+
+The plugin also cannot be loaded from a repository.
+The Toolchain loads plugins only from modules inside the project.
+So the plugin module lives in your project, and `install-kiteconfig.sh` copies it there and keeps it up to date.
 
 ## Add the plugin to a project
 

@@ -37,4 +37,29 @@ class ToolchainDocsTest {
         assertTrue(section.contains("<key>CFBundleLocalizations</key>"), section)
         assertTrue(section.contains("It does not change `Info.plist`"), section)
     }
+
+    @Test
+    fun `one table lists every feature that the toolchain plugin lacks`() {
+        val table = toolchainReadme.substringAfter("## What the plugin can and cannot do").substringBefore("\n## ")
+        val features = listOf(
+            "Custom build number schemes", "Locale discovery", "Android locale filter", "manifest overlay",
+            "Debug variants", "`Info.plist` changes", "Shared-module rename", "App icons and launch screens",
+            "Desktop packaging", "Web Worker", "`autoApply`", "`kiteDoctor`",
+        )
+        for (feature in features) {
+            val row = table.lineSequence().firstOrNull { it.startsWith("|") && it.contains(feature) }
+            assertTrue(row != null && row.contains("| Lacks |"), "no \"Lacks\" row for $feature")
+        }
+    }
+
+    @Test
+    fun `the other documents link to the table and keep no list of their own`() {
+        val anchor = "toolchain/README.md#what-the-plugin-can-and-cannot-do"
+        val readme = File("README.md").readText().substringAfter("## Kotlin Toolchain projects").substringBefore("\n## ")
+        val features = File("FEATURES.md").readText().substringAfter("## Kotlin Toolchain plugin").substringBefore("\n## ")
+        for ((name, section) in listOf("README.md" to readme, "FEATURES.md" to features)) {
+            assertTrue(section.contains(anchor), "$name does not link to the table")
+            assertFalse(section.contains("launch screens"), "$name keeps its own list")
+        }
+    }
 }
