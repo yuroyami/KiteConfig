@@ -136,7 +136,7 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
         ndk = if (applySdkLevels) resolve("the SDK levels") { android.ndk.orNull } else null,
         minSdk = if (applySdkLevels) resolve("the SDK levels") { android.minSdk.orNull } else null,
         targetSdk = if (applySdkLevels) resolve("the SDK levels") { android.targetSdk.orNull } else null,
-        javaVersion = resolve("the Java compatibility level") { effectiveJvmTarget.orNull?.let(::validateJavaVersion) },
+        javaVersion = resolve("the Java compatibility level") { effectiveJvmTargetFor(KitePlatform.ANDROID).orNull?.let(::validateJavaVersion) },
         debugBuildTypes = resolve("the debug build types") { effectiveAndroidDebugBuildTypes.get() }.orEmpty(),
         debugApplicationIdSuffix = if (debugIdFlows && !debugIdExact) {
             resolve("the debug applicationId") { debugAppIdSuffixFor(KitePlatform.ANDROID).orNull }

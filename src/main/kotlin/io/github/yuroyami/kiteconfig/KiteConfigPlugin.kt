@@ -380,15 +380,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                     // there. wireWebIoWorker snapshots targets (unlike the lazy matching{}
                     // hooks above), so defer it to afterEvaluate.
                     consumerProject.afterEvaluate {
-                        ext.effectiveJvmTarget.orNull?.let { javaVersion ->
-                            val targetVersion = org.gradle.api.JavaVersion
-                                .toVersion(validateJavaVersion(javaVersion))
-                                .toString()
-                            KotlinJvmTargetWiring.apply(consumerProject, targetVersion)
-                        }
-                        ext.effectiveJvmToolchain.orNull?.let { toolchain ->
-                            KotlinJvmTargetWiring.applyToolchain(consumerProject, toolchain)
-                        }
+                        applyJvmLevels(consumerProject, ext)
                         // wireWebIoWorker and wireBuildConfig moved to projectsEvaluated:
                         // both select their project against the shared module, which may
                         // only be KNOWN there when it comes from sole-KMP detection.
@@ -404,15 +396,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                         // See the KMP branch above.
                     } else if (typedIntegrationsActive(kgpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
                         consumerProject.afterEvaluate {
-                            ext.effectiveJvmTarget.orNull?.let { javaVersion ->
-                                val targetVersion = org.gradle.api.JavaVersion
-                                    .toVersion(validateJavaVersion(javaVersion))
-                                    .toString()
-                                KotlinJvmTargetWiring.apply(consumerProject, targetVersion)
-                            }
-                            ext.effectiveJvmToolchain.orNull?.let { toolchain ->
-                                KotlinJvmTargetWiring.applyToolchain(consumerProject, toolchain)
-                            }
+                            applyJvmLevels(consumerProject, ext)
                         }
                     } else if (!KGP_ON_CLASSPATH) {
                         kmpProjectsWithoutSharedClassloader += consumerProject.path
@@ -1329,6 +1313,31 @@ public class KiteConfigPlugin : Plugin<Project> {
         })
     }
 
+    /**
+     * The platform whose `jvm { }` values [project] takes: Android for a module with an
+     * Android plugin, desktop for a Compose desktop application, otherwise none (the shared values).
+     */
+    private fun jvmPlatformOf(project: Project): KitePlatform? = when {
+        ANDROID_PLUGIN_IDS.any(project.plugins::hasPlugin) -> KitePlatform.ANDROID
+        COMPOSE_ON_CLASSPATH && project.plugins.hasPlugin("org.jetbrains.compose") &&
+            runCatching { DesktopWiring.isDesktopApp(project) }.getOrDefault(false) -> KitePlatform.DESKTOP
+        else -> null
+    }
+
+    /** Applies the bytecode level and the toolchain that [project] gets. Only called with KGP loadable. */
+    private fun applyJvmLevels(project: Project, ext: KiteConfigExtension) {
+        val platform = jvmPlatformOf(project)
+        val target = platform?.let(ext::effectiveJvmTargetFor) ?: ext.effectiveJvmTarget
+        val toolchain = platform?.let(ext::effectiveJvmToolchainFor) ?: ext.effectiveJvmToolchain
+        target.orNull?.let { javaVersion ->
+            val targetVersion = org.gradle.api.JavaVersion
+                .toVersion(validateJavaVersion(javaVersion))
+                .toString()
+            KotlinJvmTargetWiring.apply(project, targetVersion)
+        }
+        toolchain.orNull?.let { KotlinJvmTargetWiring.applyToolchain(project, it) }
+    }
+
     private fun <T : Any> Project.resilientValue(compute: () -> T?): Provider<T> {
         @Suppress("UNCHECKED_CAST")
         return provider { runCatching(compute).getOrNull() } as Provider<T>
@@ -1880,6 +1889,11 @@ public class KiteConfigPlugin : Plugin<Project> {
 
     public companion object {
         private const val MIN_GRADLE = "8.5"
+        private val ANDROID_PLUGIN_IDS = listOf(
+            "com.android.application",
+            "com.android.library",
+            "com.android.kotlin.multiplatform.library",
+        )
         private val RESILIENT_DIAGNOSTIC_TASKS = setOf(
             "kiteVerify",
             "kiteDoctor",

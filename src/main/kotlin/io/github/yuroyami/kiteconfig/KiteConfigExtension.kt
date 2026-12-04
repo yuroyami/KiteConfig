@@ -434,7 +434,11 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
 
     /** The topic is on for [p] once art exists, unless that platform turned it off. */
     internal fun logoFlowsTo(p: KitePlatform): Provider<Boolean> =
-        gated(p) { platformExtension(p).logoDetails.enabled.orElse(logoDeclared) }
+        gated(p) { platformExtension(p).logoDetails.enabled.orElse(logoDeclaredFor(p)) }
+
+    /** [p] has art: its own foreground, or the shared one. */
+    private fun logoDeclaredFor(p: KitePlatform): Provider<Boolean> =
+        effectiveLogoForegroundFor(p).map { true }.orElse(false)
 
     /** The shared plate color, absent when the shared background is an image. */
     internal val rootLogoBackgroundColor: Provider<String>

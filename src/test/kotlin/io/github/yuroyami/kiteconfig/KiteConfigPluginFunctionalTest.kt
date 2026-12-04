@@ -2418,6 +2418,38 @@ class KiteConfigPluginFunctionalTest {
         assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
     }
 
+    @Test
+    fun `a desktop application compiles for the desktop jvm target and other modules keep the shared one`() {
+        write("settings.gradle.kts", settingsWithSharedAndDesktop(":desktopApp"))
+        write("build.gradle.kts", desktopRootBuild("jvm { target = 17 }\n    desktop { jvm { target = 11 } }"))
+        write(
+            "shared/build.gradle.kts",
+            sharedJvmModule() + """
+
+            tasks.register("printJvmTarget") {
+                val compile = tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileKotlinJvm")
+                doLast { println("SHARED_JVM_TARGET=" + compile.get().compilerOptions.jvmTarget.get().target) }
+            }
+            """.trimIndent(),
+        )
+        write(
+            "desktopApp/build.gradle.kts",
+            """
+            ${composeModulePlugins()}
+            compose.desktop { application { mainClass = "MainKt" } }
+            tasks.register("printJvmTarget") {
+                val compile = tasks.named<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>("compileKotlinJvm")
+                doLast { println("DESKTOP_JVM_TARGET=" + compile.get().compilerOptions.jvmTarget.get().target) }
+            }
+            """.trimIndent(),
+        )
+
+        val result = run("printJvmTarget")
+
+        assertTrue(result.output.contains("DESKTOP_JVM_TARGET=11"), result.output)
+        assertTrue(result.output.contains("SHARED_JVM_TARGET=17"), result.output)
+    }
+
     /**
      * The bytecode level used to reach Kotlin only, so any module holding Java
      * sources compiled them at the toolchain's own level and the build died on

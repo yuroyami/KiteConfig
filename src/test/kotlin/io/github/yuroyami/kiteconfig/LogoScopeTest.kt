@@ -24,6 +24,18 @@ class LogoScopeTest {
     }
 
     @Test
+    fun `art that only one platform declares turns the topic on for that platform`() {
+        val e = ext()
+        e.ios.logo {
+            foreground.set(File("art/ios-logo.png"))
+            background.set(color("#101014"))
+        }
+
+        assertTrue(e.logoFlowsTo(KitePlatform.IOS).get())
+        assertFalse(e.logoFlowsTo(KitePlatform.ANDROID).get())
+    }
+
+    @Test
     fun `art alone is what makes the installers have work to do`() {
         assertFalse(ext().effectiveLogoRewriteArmed.get())
         assertTrue(ext().withArt().effectiveLogoRewriteArmed.get())

@@ -24,6 +24,18 @@ class PlatformBlocksTest {
         assertTrue(e.effectiveApplySdkLevels.get())
     }
 
+    // The AGP 8 adapter reads this snapshot. It must hold the android value, as the AGP 9 adapter does.
+    @Test
+    fun `the AGP 8 inputs take the android jvm target`() {
+        val project = ProjectBuilder.builder().build()
+        project.plugins.apply(KiteConfigPlugin::class.java)
+        val e = project.extensions.getByType(KiteConfigExtension::class.java)
+        e.jvm { target.set(17) }
+        e.android { jvm { target.set(11) } }
+
+        assertEquals(11, e.resolveAgp8Inputs(project, resilient = false).javaVersion)
+    }
+
     @Test
     fun `sdk levels flow only when declared`() {
         val e = ext()
