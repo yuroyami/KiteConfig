@@ -194,7 +194,10 @@ Gradle 8.5 and newer, AGP 8.5.2 through 9.5.x, KGP 2.4.x and 2.5.x, Compose 1.11
 
 A dedicated `agpCompatibilityTest` builds real consumer projects on Gradle 8.5,
 8.9, 8.14.4 and 9.9.3, against AGP 8.5.2 and 9.5.3, with KGP 2.4.0 and 2.5.0.
-KGP 2.5.x needs Gradle 8.14 or newer. CI runs on Linux with JDK 17
+KGP 2.5.x needs Gradle 8.14 or newer. In a module that applies both plugins, KGP 2.5.x
+also needs AGP 8.8.2 or newer. The Kotlin plugin stops such a build with its own message.
+Each plugin also has its own Gradle range, so not every combination inside these ranges
+builds. CI runs on Linux with JDK 17
 and 21, on macOS with JDK 21, and on Windows with JDK 21. Each build runs twice.
 CI then checks that the second run reuses the configuration cache entry, and
 that no tracked file changed.

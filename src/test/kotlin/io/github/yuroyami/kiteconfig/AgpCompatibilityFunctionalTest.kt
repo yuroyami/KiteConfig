@@ -108,6 +108,85 @@ class AgpCompatibilityFunctionalTest {
         assertGeneratedBuildConfig()
     }
 
+    // Kotlin 2.5.0 needs AGP 8.8.2 or newer in a module that applies both plugins. KiteConfig
+    // accepts each version alone. The Kotlin plugin stops the build while the module applies its
+    // plugins, with a message that names both versions, so KiteConfig adds no check of its own.
+    // This fixture pins that message. If it changes, the compatibility docs need a new look.
+    @Test
+    fun `AGP 8_5_2 with KGP 2_5_0 in one module is refused by the Kotlin plugin with a clear message`() {
+        publishPluginFixture()
+        write(
+            "settings.gradle",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri(file('plugin-repository')) }
+                    google()
+                    mavenCentral()
+                    gradlePluginPortal()
+                }
+            }
+            dependencyResolutionManagement {
+                repositories {
+                    google()
+                    mavenCentral()
+                }
+            }
+            rootProject.name = 'agp-floor-kotlin-2-5-fixture'
+            include ':shared'
+            """.trimIndent(),
+        )
+        write(
+            "build.gradle",
+            """
+            plugins {
+                id 'org.jetbrains.kotlin.multiplatform' version '2.5.0' apply false
+                id 'com.android.library' version '8.5.2' apply false
+                id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
+            }
+
+            kiteConfig {
+                appName = 'Pair Fixture'
+                version = '1.2.3'
+                appId = 'dev.matrix.pair'
+                android { compileSdk = 35 }
+            }
+            """.trimIndent(),
+        )
+        write(
+            "shared/build.gradle",
+            """
+            plugins {
+                id 'org.jetbrains.kotlin.multiplatform'
+                id 'com.android.library'
+            }
+
+            kotlin { androidTarget() }
+
+            android {
+                namespace = 'fixture.pair'
+                compileSdk = 34
+                defaultConfig { minSdk = 21 }
+            }
+            """.trimIndent(),
+        )
+        write("shared/src/androidMain/AndroidManifest.xml", "<manifest/>")
+        System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }?.let { sdkDir ->
+            write("local.properties", "sdk.dir=${sdkDir.replace("\\", "\\\\")}")
+        }
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withGradleVersion("8.14.4")
+            .withArguments("help")
+            .buildAndFail()
+
+        assertTrue(
+            result.output.contains("(8.5.2) is lower than the minimum supported 8.8.2"),
+            result.output,
+        )
+    }
+
     // Kotlin 2.5.0 needs Gradle 8.14 or newer, so its floor is not the Gradle 8.5 floor above.
     @Test
     fun `KGP 2_5_0 applies on its Gradle 8_14 floor with fields-only BuildConfig`() {
