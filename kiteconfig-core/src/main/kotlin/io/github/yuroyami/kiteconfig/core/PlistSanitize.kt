@@ -13,7 +13,7 @@ import javax.xml.transform.TransformerFactory
 import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 
-/** What to do when an existing plist key holds a different value. The public policy of the Gradle plugin maps onto it. */
+/** What to do when an existing plist key holds a different value. The Gradle plugin always passes [REPLACE]. */
 @InternalKiteCoreApi
 public enum class PlistConflictPolicy {
     FAIL,

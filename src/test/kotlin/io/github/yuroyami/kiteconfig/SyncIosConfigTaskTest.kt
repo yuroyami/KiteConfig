@@ -5,6 +5,7 @@ import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_COLORSET
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_IMAGESET
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_IMAGE_FILE
 import io.github.yuroyami.kiteconfig.core.PlannedTextChange
+import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.Utf8FileSnapshot
 import org.gradle.api.GradleException
 import org.junit.jupiter.api.Assertions.assertEquals

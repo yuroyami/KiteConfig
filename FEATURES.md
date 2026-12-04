@@ -632,13 +632,8 @@ It:
 - can manage `CADisableMinimumFrameDurationOnPhone` through
   `ios.rewrite.proMotion`.
 
-Managed keys carry the value you declared. Every other key is left alone:
-
-| Policy | Result |
-|---|---|
-| `FAIL` | Stop and preserve the original file. This is the default. |
-| `KEEP` | Preserve the conflicting value and report a warning. |
-| `REPLACE` | Allow explicit replacement. |
+KiteConfig replaces the value of each key that it manages with the value of the build
+script. It leaves every other key alone. No setting changes this rule.
 
 A failure produces no partial plist rewrite.
 

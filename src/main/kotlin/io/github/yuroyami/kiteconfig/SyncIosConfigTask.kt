@@ -7,6 +7,7 @@ import io.github.yuroyami.kiteconfig.core.PbxConfigurationOverride
 import io.github.yuroyami.kiteconfig.core.PlannedTextChange
 import io.github.yuroyami.kiteconfig.core.PlistArrayEntry
 import io.github.yuroyami.kiteconfig.core.PlistBoolEntry
+import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.PlistStringEntry
 import io.github.yuroyami.kiteconfig.core.Utf8FileSnapshot
 import io.github.yuroyami.kiteconfig.core.applyTextRewritePlan
@@ -419,7 +420,7 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         val overwritten = mutableListOf<String>()
         var text = snapshot.text
 
-        val result = sanitizeInfoPlist(snapshot.text, stringEntries, boolEntries, arrayEntries, policy.toCore())
+        val result = sanitizeInfoPlist(snapshot.text, stringEntries, boolEntries, arrayEntries, policy)
         result.warnings.forEach { logger.warn("[kiteConfig] $it") }
         if (result.errors.isNotEmpty()) {
             throw GradleException("Info.plist migration refused:\n- ${result.errors.joinToString("\n- ")}")
@@ -431,7 +432,7 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         // Chained on the sanitized text so both edits land in one planned change;
         // Info.plist may appear only once in a rewrite plan.
         if (splash) {
-            val splashResult = mergeIosSplashLaunchScreen(text, conflictPolicy = policy.toCore())
+            val splashResult = mergeIosSplashLaunchScreen(text, conflictPolicy = policy)
             splashResult.warnings.forEach { logger.warn("[kiteConfig] $it") }
             if (splashResult.errors.isNotEmpty()) {
                 throw GradleException(

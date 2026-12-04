@@ -4,6 +4,7 @@ import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.PbxConfigurationOverride
 import io.github.yuroyami.kiteconfig.core.PlistArrayEntry
 import io.github.yuroyami.kiteconfig.core.PlistBoolEntry
+import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.PlistStringEntry
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.deriveLinuxPackageName
@@ -1076,7 +1077,7 @@ internal object KiteConfigDiagnosticEngine {
             add(diagnostic("KTCNFG011", KiteConfigDiagnosticSeverity.SKIPPED, "iOS Info.plist", "No source-plist key is configured for verification."))
             return
         }
-        val result = sanitizeInfoPlist(text, stringEntries, boolEntries, arrayEntries, context.plistConflictPolicy.toCore())
+        val result = sanitizeInfoPlist(text, stringEntries, boolEntries, arrayEntries, context.plistConflictPolicy)
         when {
             result.errors.isNotEmpty() -> add(
                 diagnostic(

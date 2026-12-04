@@ -1,23 +1,17 @@
 package io.github.yuroyami.kiteconfig
 
 /**
- * Policy for an existing plist key whose value differs from the requested value.
+ * A policy for an `Info.plist` key whose value differs from the value of the build script.
  *
- * | Value | Existing value | Build |
- * |---|---|---|
- * | [FAIL] | untouched | fails, and the whole plist plan is abandoned |
- * | [KEEP] | kept | continues, with a warning naming the key |
- * | [REPLACE] | overwritten | continues |
- *
- * Default: [FAIL], so nothing you did not agree to lose is ever replaced.
- *
- * @see KiteConfigIosSyncExtension.onConflict for where this is selected.
+ * No member of the `kiteConfig` block selects a policy, so this type has no effect.
+ * KiteConfig always replaces the keys that it manages and leaves every other key alone.
  */
+@Deprecated("No member of the kiteConfig block selects a policy. KiteConfig always replaces the keys that it manages.")
 public enum class PlistConflictPolicy {
-    /** Abort the entire plist plan and leave the file byte-for-byte untouched. */
+    /** Stop and leave the file as it is. */
     FAIL,
-    /** Preserve the existing value and report a warning. */
+    /** Keep the value of the file and report a warning. */
     KEEP,
-    /** Replace the existing value with the requested value. */
+    /** Replace the value of the file with the value of the build script. */
     REPLACE,
 }

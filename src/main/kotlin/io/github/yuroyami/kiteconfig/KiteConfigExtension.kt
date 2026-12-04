@@ -2,6 +2,7 @@
 
 package io.github.yuroyami.kiteconfig
 
+import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.validateAppleBundleId
 import org.gradle.api.Action
