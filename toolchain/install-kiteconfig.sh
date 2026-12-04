@@ -49,6 +49,24 @@ else
 fi
 rm -rf "$module/build" "$module/test" "$module/testResources"
 
+# The plugin module names the oldest Kotlin Toolchain that it is tested with.
+# Compare it with the wrapper of this project before anything is replaced.
+if [ -f "$module/minimum-toolchain.txt" ]; then
+  minimum="$(tr -d '[:space:]' < "$module/minimum-toolchain.txt")"
+  wrapper=""
+  for candidate in kotlin kotlin.bat; do
+    if [ -f "$candidate" ]; then
+      wrapper="$(sed -n 's/^\(set \)\{0,1\}kotlin_cli_version=\([A-Za-z0-9._+-]\{1,\}\).*$/\2/p' "$candidate" | head -n 1)"
+      [ -n "$wrapper" ] && break
+    fi
+  done
+  if [ -z "$wrapper" ]; then
+    echo "Could not read the Kotlin Toolchain version of this project. KiteConfig $version needs $minimum or newer."
+  elif [ "$(printf '%s\n%s\n' "$minimum" "$wrapper" | sort -V | head -n 1)" != "$minimum" ]; then
+    fail "KiteConfig $version needs Kotlin Toolchain $minimum or newer. This project uses $wrapper. Run ./kotlin update, or install an older KiteConfig version. Nothing was changed."
+  fi
+fi
+
 # The repository copy builds against a local dev jar. Point it at the released jar.
 awk -v version="$version" '
   BEGIN {
