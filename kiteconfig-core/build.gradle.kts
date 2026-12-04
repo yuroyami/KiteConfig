@@ -31,6 +31,8 @@ kotlin {
         apiVersion.set(KotlinVersion.KOTLIN_2_2)
         languageVersion.set(KotlinVersion.KOTLIN_2_2)
         jvmTarget.set(JvmTarget.JVM_17)
+        // Compile against the JDK 17 API, so a call to a newer JDK API is a compile error.
+        freeCompilerArgs.add("-Xjdk-release=17")
         optIn.add("io.github.yuroyami.kiteconfig.core.InternalKiteCoreApi")
     }
 }

@@ -187,6 +187,9 @@ tasks.named("checkKotlinAbi") {
 tasks.withType<JavaCompile>().configureEach { options.release.set(17) }
 tasks.withType<KotlinCompile>().configureEach {
     compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+    // The build runs on JDK 21. This flag compiles against the JDK 17 API, so a call to a
+    // newer JDK API is a compile error and not a failure in the Gradle daemon of a user.
+    compilerOptions.freeCompilerArgs.add("-Xjdk-release=17")
     // `kotlin-dsl` passes `-jvm-default=enable`, which also emits public `DefaultImpls`
     // classes. The ABI has interface default methods only, so this later argument wins.
     compilerOptions.freeCompilerArgs.add("-jvm-default=no-compatibility")
