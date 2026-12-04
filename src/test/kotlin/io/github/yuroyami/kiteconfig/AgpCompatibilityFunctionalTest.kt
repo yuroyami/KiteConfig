@@ -4,7 +4,6 @@ import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -497,11 +496,10 @@ class AgpCompatibilityFunctionalTest {
      */
     @Test
     fun `the generated overlay carries the label and splash theme with no manifest edit`() {
-        val sdk = androidSdkDirectory()
-        assumeTrue(sdk != null, "no Android SDK on this host")
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
 
         publishPluginFixture()
-        write("local.properties", "sdk.dir=${sdk!!.path.replace("\\", "\\\\")}")
+        write("local.properties", "sdk.dir=${sdk.path.replace("\\", "\\\\")}")
         write(
             "settings.gradle",
             """
@@ -593,11 +591,10 @@ class AgpCompatibilityFunctionalTest {
     /** The same overlay on the AGP floor, where the source API could still differ. */
     @Test
     fun `the overlay reaches the merged manifest on the AGP floor too`() {
-        val sdk = androidSdkDirectory()
-        assumeTrue(sdk != null, "no Android SDK on this host")
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
 
         publishPluginFixture()
-        write("local.properties", "sdk.dir=${sdk!!.path.replace("\\", "\\\\")}")
+        write("local.properties", "sdk.dir=${sdk.path.replace("\\", "\\\\")}")
         write(
             "settings.gradle",
             """
@@ -1266,9 +1263,8 @@ class AgpCompatibilityFunctionalTest {
      */
     @Test
     fun `the debug build type gets its own identifier and label`() {
-        val sdk = androidSdkDirectory()
-        assumeTrue(sdk != null, "no Android SDK on this host")
-        writeDebugIdentityFixture(agpVersion = "9.5.3", sdk = sdk!!)
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
+        writeDebugIdentityFixture(agpVersion = "9.5.3", sdk = sdk)
 
         val result = GradleRunner.create()
             .withProjectDir(projectDir)
@@ -1282,9 +1278,8 @@ class AgpCompatibilityFunctionalTest {
     /** The same split on the AGP floor, through the Java adapter. */
     @Test
     fun `the debug build type gets its own identifier and label on the AGP floor too`() {
-        val sdk = androidSdkDirectory()
-        assumeTrue(sdk != null, "no Android SDK on this host")
-        writeDebugIdentityFixture(agpVersion = "8.5.2", sdk = sdk!!)
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
+        writeDebugIdentityFixture(agpVersion = "8.5.2", sdk = sdk)
 
         val result = GradleRunner.create()
             .withProjectDir(projectDir)
@@ -1307,9 +1302,8 @@ class AgpCompatibilityFunctionalTest {
     /** A debug build type the module does not declare has to stop the build, not vanish. */
     @Test
     fun `a debug build type the module does not declare stops the build`() {
-        val sdk = androidSdkDirectory()
-        assumeTrue(sdk != null, "no Android SDK on this host")
-        writeDebugIdentityFixture(agpVersion = "9.5.3", sdk = sdk!!, debugSection = MISNAMED_DEBUG_BUILD_TYPE)
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
+        writeDebugIdentityFixture(agpVersion = "9.5.3", sdk = sdk, debugSection = MISNAMED_DEBUG_BUILD_TYPE)
 
         val failure = GradleRunner.create()
             .withProjectDir(projectDir)
@@ -1323,9 +1317,8 @@ class AgpCompatibilityFunctionalTest {
     /** The same refusal on the AGP floor, where an exact debug id used to skip the check. */
     @Test
     fun `a debug build type the module does not declare stops the build on the AGP floor too`() {
-        val sdk = androidSdkDirectory()
-        assumeTrue(sdk != null, "no Android SDK on this host")
-        writeDebugIdentityFixture(agpVersion = "8.5.2", sdk = sdk!!, debugSection = MISNAMED_DEBUG_BUILD_TYPE)
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
+        writeDebugIdentityFixture(agpVersion = "8.5.2", sdk = sdk, debugSection = MISNAMED_DEBUG_BUILD_TYPE)
 
         val failure = GradleRunner.create()
             .withProjectDir(projectDir)
@@ -1422,11 +1415,10 @@ class AgpCompatibilityFunctionalTest {
      */
     @Test
     fun `the debug build type gets its own launcher icon and release keeps its own`() {
-        val sdk = androidSdkDirectory()
-        assumeTrue(sdk != null, "no Android SDK on this host")
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
 
         publishPluginFixture()
-        write("local.properties", "sdk.dir=${sdk!!.path.replace("\\", "\\\\")}")
+        write("local.properties", "sdk.dir=${sdk.path.replace("\\", "\\\\")}")
         write(
             "settings.gradle",
             """
@@ -1519,8 +1511,8 @@ class AgpCompatibilityFunctionalTest {
             .map { it.resolve("aapt2") }
             .filter(File::isFile)
             .maxByOrNull { it.parentFile.name }
-        assumeTrue(aapt2 != null, "no aapt2 in the Android SDK build-tools")
-        val process = ProcessBuilder(aapt2!!.path, "dump", "resources", apk.path).redirectErrorStream(true).start()
+            .let { requireOnCi(it, "aapt2 in the build-tools of the Android SDK") }
+        val process = ProcessBuilder(aapt2.path, "dump", "resources", apk.path).redirectErrorStream(true).start()
         val dump = process.inputStream.bufferedReader().use { it.readText() }
         assertEquals(0, process.waitFor(), dump)
         val lines = dump.lines()
