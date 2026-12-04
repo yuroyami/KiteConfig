@@ -92,6 +92,8 @@ internal fun String.inToolchainWords(): String = this
     .replace("kiteConfig { locales }", "plugins: kiteconfig: locales")
     .replace("kiteConfig { appName }", "plugins: kiteconfig: appName")
     .replace("kiteConfig { version }", "plugins: kiteconfig: version")
+    .replace("kiteConfig resolved Android applicationId", "plugins: kiteconfig: androidApplicationId")
+    .replace("kiteConfig resolved Apple bundle identifier", "plugins: kiteconfig: iosBundleId")
 
 /** The `project.pbxproj` of [xcodeProject], or null when no Xcode project is configured. */
 private fun pbxprojFile(root: File, xcodeProject: String?): File? {

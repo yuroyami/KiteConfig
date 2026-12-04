@@ -64,6 +64,24 @@ class BuildConfigTaskTest {
     }
 
     @Test
+    fun `a blank app name is refused and the message names the module yaml setting`() {
+        val failure = assertFailsWith<IllegalArgumentException> { generate(Config(), appName = " ") }
+        assertTrue("plugins: kiteconfig: appName" in failure.message.orEmpty(), failure.message)
+    }
+
+    @Test
+    fun `an ios bundle id in a wrong format is refused`() {
+        val failure = assertFailsWith<IllegalArgumentException> { generate(Config(), iosBundleId = "not an id") }
+        assertTrue("plugins: kiteconfig: iosBundleId" in failure.message.orEmpty(), failure.message)
+    }
+
+    @Test
+    fun `the version is trimmed, as in the android check`() {
+        val text = generate(Config(), version = " 4.1.1 ").readText()
+        assertTrue("\"4.1.1\"" in text, text)
+    }
+
+    @Test
     fun `a disabled object writes no file`() {
         assertFalse(generate(Config(enabled = false)).exists())
     }

@@ -1,9 +1,14 @@
 package io.github.yuroyami.kiteconfig.toolchain
 
+import io.github.yuroyami.kiteconfig.core.KiteConfigException
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.generateBuildConfigSource
 import io.github.yuroyami.kiteconfig.core.isValidKotlinIdentifier
 import io.github.yuroyami.kiteconfig.core.kotlinStringLiteral
+import io.github.yuroyami.kiteconfig.core.validateAndroidApplicationId
+import io.github.yuroyami.kiteconfig.core.validateAppName
+import io.github.yuroyami.kiteconfig.core.validateAppleBundleId
+import io.github.yuroyami.kiteconfig.core.validateVersionName
 import org.jetbrains.amper.plugins.Output
 import org.jetbrains.amper.plugins.TaskAction
 import java.nio.file.Path
@@ -34,6 +39,17 @@ fun generateBuildConfig(
     if (!buildConfig.enabled) return
     // Without identity the object holds only the extra fields, so no id and no version is resolved.
     val identity = buildConfig.includeIdentity
+    if (identity) {
+        // The same rules as the Gradle plugin. An id is checked against the rule of its own
+        // platform only when the module sets it for that platform: appId alone can serve one
+        // platform, and the plugin cannot see which platforms the module has.
+        inToolchainWords {
+            validateAppName(appName)
+            validateVersionName(version.trim())
+            androidApplicationId?.let(::validateAndroidApplicationId)
+            iosBundleId?.let(::validateAppleBundleId)
+        }
+    }
     val source = generateBuildConfigSource(
         packageName = buildConfig.packageName,
         className = buildConfig.className,
@@ -49,6 +65,15 @@ fun generateBuildConfig(
     )
     val directory = outputDir.resolve(buildConfig.packageName.replace('.', '/')).createDirectories()
     directory.resolve("${buildConfig.className}.kt").writeText(source)
+}
+
+/** Runs a check of the shared code and words its failure for a `module.yaml` user. */
+private inline fun inToolchainWords(check: () -> Unit) {
+    try {
+        check()
+    } catch (failure: KiteConfigException) {
+        throw IllegalArgumentException(failure.message.orEmpty().inToolchainWords(), failure)
+    }
 }
 
 /** The extra String fields in the line form that the shared generator reads. */
