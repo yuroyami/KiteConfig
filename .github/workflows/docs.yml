@@ -3,17 +3,22 @@ name: Docs
 # Builds the MkDocs Material site and the Dokka API reference and deploys both
 # to GitHub Pages (https://yuroyami.github.io/KiteConfig/). The API reference lands
 # at /api/ to match the "API reference" link in mkdocs.yml.
+#
+# The site is built from a release tag, not from main. So the site never describes a
+# version that nobody can install yet. A run starts after each successful run of the
+# Publish workflow. A manual run builds the latest release, or the tag or branch that
+# you name.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'docs/**'
-      - 'mkdocs.yml'
-      - '**/*.kt'
-      - '**/build.gradle.kts'
-      - '.github/workflows/docs.yml'
+  workflow_run:
+    workflows: [Publish]
+    types: [completed]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: The tag or branch to build the site from. Empty means the latest release.
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -27,9 +32,31 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
+      # A workflow_run event runs on main, so the tag has to be chosen here.
+      - name: Choose the revision
+        id: revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+          PUBLISHED_TAG: ${{ github.event.workflow_run.head_branch }}
+        shell: bash
+        run: |
+          if [[ -n "$INPUT_REF" ]]; then
+            ref="$INPUT_REF"
+          elif [[ "$PUBLISHED_TAG" == v* ]]; then
+            ref="$PUBLISHED_TAG"
+          else
+            ref="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          fi
+          echo "Building the site from $ref."
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.revision.outputs.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5

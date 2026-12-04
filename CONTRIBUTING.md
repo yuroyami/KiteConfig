@@ -101,6 +101,11 @@ When a run fails, fix the cause and run the failed jobs again. Each publish step
 skips when its result already exists, so a second run finishes the release. Do
 not delete the tag or the release.
 
+The docs site is built from the release tag, not from `main`. The Docs workflow
+(`.github/workflows/docs.yml`) starts when the publish workflow ends without a
+failure. To publish a docs fix between two releases, start the Docs workflow by
+hand and name `main` as the revision.
+
 A release that you publish on GitHub is the latest release at once.
 `toolchain/install-kiteconfig.sh` installs the latest release, so it cannot
 install the new version until the Plugin Portal step ends.
