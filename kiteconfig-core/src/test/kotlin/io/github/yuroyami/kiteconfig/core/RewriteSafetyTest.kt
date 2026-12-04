@@ -95,6 +95,46 @@ class RewriteSafetyTest {
         assertEquals("two", File(second.path + BACKUP_SUFFIX).readText())
     }
 
+    // Two Gradle tasks of one build can commit at the same time on two threads of the daemon.
+    // The second one must wait for the first, not fail on the file lock of its own JVM.
+    @Test
+    fun `a second rewrite in the same JVM waits for the first one`(@TempDir dir: File) {
+        val first = File(dir, "a.txt").apply { writeText("a") }
+        val second = File(dir, "b.txt").apply { writeText("b") }
+        val insideLock = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val holder = pool.submit {
+                applyTextRewritePlan(
+                    dir, listOf(planTextChange(dir, first, "a2", "a")!!), backup = false, dryRun = false, logger = log,
+                    beforeMutation = { _, _ ->
+                        insideLock.countDown()
+                        release.await()
+                    },
+                )
+            }
+            assertTrue(insideLock.await(10, java.util.concurrent.TimeUnit.SECONDS), "the first rewrite never took the lock")
+            val waiter = pool.submit {
+                applyTextRewritePlan(
+                    dir, listOf(planTextChange(dir, second, "b2", "b")!!), backup = false, dryRun = false, logger = log,
+                )
+            }
+            // The waiter must still be waiting, not failed, while the first rewrite holds the lock.
+            assertThrows(java.util.concurrent.TimeoutException::class.java) {
+                waiter.get(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
+            release.countDown()
+            holder.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            waiter.get(10, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
+        }
+        assertEquals("a2", first.readText())
+        assertEquals("b2", second.readText())
+    }
+
     @Test
     fun `dry run prints plan without touching target`(@TempDir dir: File) {
         val file = File(dir, "Info.plist").apply { writeText("old") }

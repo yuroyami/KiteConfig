@@ -1008,6 +1008,9 @@ public class KiteConfigPlugin : Plugin<Project> {
         root.tasks.register<SanitizeIosProjectTask>("kiteInternalPlistClean") {
             val runCondition = KiteOperationPlanner.enabled(ext, KiteOperation.IOS_PLIST)
             onlyIf { runCondition.get() }
+            // kiteInternalIosConfig plans the same plist keys. This task plans after that one
+            // has written, so it reads the new file and has nothing left to change.
+            mustRunAfter("kiteInternalIosConfig")
             projectRootDir.set(root.layout.projectDirectory)
             infoPlistFile.set(ext.effectiveIosInfoPlist)
             infoPlistExplicit.set(ext.effectiveIosInfoPlistExplicit)
