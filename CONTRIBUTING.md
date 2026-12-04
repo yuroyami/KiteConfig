@@ -94,6 +94,13 @@ Then start the release in one of these ways:
   The workflow creates the release. It takes the notes from
   `.github/release-notes/v<version>.md` when that file exists.
 
+The workflow publishes to GitHub Packages first and to the Gradle Plugin Portal
+after that. A version on the Plugin Portal cannot be removed.
+
+When a run fails, fix the cause and run the failed jobs again. Each publish step
+skips when its result already exists, so a second run finishes the release. Do
+not delete the tag or the release.
+
 A release that you publish on GitHub is the latest release at once.
 `toolchain/install-kiteconfig.sh` installs the latest release, so it cannot
 install the new version until the Plugin Portal step ends.

@@ -103,4 +103,24 @@ class ReleaseScriptsTest {
             result.calls.toString(),
         )
     }
+
+    @Test
+    fun `a published file is reported so the publish step can skip`() {
+        fakeTool("curl", """echo "${'$'}*" >> "${'$'}CALLS"; exit 0""")
+
+        val result = run("is-published.sh", "https://example.invalid/a.pom", env = mapOf("IS_PUBLISHED_TOKEN" to "t0ken"))
+
+        assertEquals(0, result.exitCode, result.output)
+        assertTrue("Authorization: Bearer t0ken" in result.calls.single(), result.calls.toString())
+    }
+
+    @Test
+    fun `a missing file lets the publish step run`() {
+        fakeTool("curl", "exit 22")
+
+        val result = run("is-published.sh", "https://example.invalid/a.pom")
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue("Not published yet" in result.output, result.output)
+    }
 }
