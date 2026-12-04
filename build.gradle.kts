@@ -38,8 +38,8 @@ plugins {
     `maven-publish`
     signing
     id("com.gradle.plugin-publish") version "2.2.1"
-    id("org.jetbrains.dokka") version "2.3.0-Beta"
-    id("org.cyclonedx.bom") version "3.5.1"
+    id("org.jetbrains.dokka") version "2.3.0"
+    id("org.cyclonedx.bom") version "3.6.1"
 }
 
 @DisableCachingByDefault(because = "Release metadata verification has no outputs")

@@ -21,6 +21,7 @@ class PluginCompatibilityTest {
         assertTrue(isSupportedAgpVersion("9.4.0"))
         assertTrue(isSupportedAgpVersion("9.4.1"))
         assertTrue(isSupportedAgpVersion("9.5.0"))
+        assertTrue(isSupportedAgpVersion("9.5.3"))
         assertFalse(isSupportedAgpVersion("9.5.0-rc02"))
         assertFalse(isSupportedAgpVersion("9.6.0"))
         assertFalse(isSupportedAgpVersion("unknown"))
@@ -39,7 +40,10 @@ class PluginCompatibilityTest {
         assertFalse(isSupportedKgpVersion("2.4.0-dev-1234"))
         assertFalse(isSupportedKgpVersion("2.4.0-release-candidate"))
         assertFalse(isSupportedKgpVersion("2.4.0-release-281-extra"))
-        assertFalse(isSupportedKgpVersion("2.5.0"))
+        assertTrue(isSupportedKgpVersion("2.5.0"))
+        assertTrue(isSupportedKgpVersion("2.5.0-release-1"))
+        assertFalse(isSupportedKgpVersion("2.5.0-RC2"))
+        assertFalse(isSupportedKgpVersion("2.6.0"))
     }
 
     @Test

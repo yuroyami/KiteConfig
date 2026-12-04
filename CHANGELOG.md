@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions track the
 Gradle Plugin Portal releases.
 
+## Unreleased
+
+### Changed
+
+- KiteConfig supports the Kotlin Gradle plugin 2.4.x and 2.5.x. The upper limit
+  was 2.4.x, so the build stopped with `KITECONFIG-COMPAT-004` on Kotlin 2.5.0.
+  Kotlin 2.5.x needs Gradle 8.14 or newer.
+- The plugin compiles against the Kotlin Gradle plugin 2.5.0, AGP 9.5.3 and
+  the Compose Gradle plugin 1.13.0. The real consumer fixtures use AGP 9.5.3
+  on Gradle 9.9.3, with Kotlin 2.4.0 and Kotlin 2.5.0. The AGP 8.5.2 floor
+  fixtures did not change.
+- The Kotlin Toolchain plugin module and its samples use Kotlin Toolchain
+  0.14.1 and Kotlin 2.5.0.
+- The build uses Gradle 9.9.3, JUnit 6.2.0-M1, Dokka 2.3.0 and CycloneDX 3.6.1.
+
 ## 3.1.0
 
 ### Changed

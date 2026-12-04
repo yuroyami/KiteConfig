@@ -98,8 +98,33 @@ class AgpCompatibilityFunctionalTest {
     fun `KGP 2_4_0 fields-only BuildConfig reuses cache on the current Gradle line`() {
         writeKgpBuildConfigFixture()
 
-        val first = runKgpBuildConfigFixture("9.9.0-rc-1")
-        val second = runKgpBuildConfigFixture("9.9.0-rc-1")
+        val first = runKgpBuildConfigFixture("9.9.3")
+        val second = runKgpBuildConfigFixture("9.9.3")
+
+        assertTrue(first.output.contains("BUILD SUCCESSFUL"), first.output)
+        assertTrue(first.output.contains("Configuration cache entry stored."), first.output)
+        assertTrue(second.output.contains("BUILD SUCCESSFUL"), second.output)
+        assertTrue(second.output.contains("Reusing configuration cache."), second.output)
+        assertGeneratedBuildConfig()
+    }
+
+    // Kotlin 2.5.0 needs Gradle 8.14 or newer, so its floor is not the Gradle 8.5 floor above.
+    @Test
+    fun `KGP 2_5_0 applies on its Gradle 8_14 floor with fields-only BuildConfig`() {
+        writeKgpBuildConfigFixture(kgpVersion = "2.5.0")
+        val result = runKgpBuildConfigFixture("8.14.4")
+
+        assertTrue(result.output.contains("BUILD SUCCESSFUL"), result.output)
+        assertTrue(result.output.contains("Configuration cache entry stored."), result.output)
+        assertGeneratedBuildConfig()
+    }
+
+    @Test
+    fun `KGP 2_5_0 fields-only BuildConfig reuses cache on the current Gradle line`() {
+        writeKgpBuildConfigFixture(kgpVersion = "2.5.0")
+
+        val first = runKgpBuildConfigFixture("9.9.3")
+        val second = runKgpBuildConfigFixture("9.9.3")
 
         assertTrue(first.output.contains("BUILD SUCCESSFUL"), first.output)
         assertTrue(first.output.contains("Configuration cache entry stored."), first.output)
@@ -128,10 +153,10 @@ class AgpCompatibilityFunctionalTest {
     }
 
     @Test
-    fun `AGP 9_5_0 current uses modern application and library adapters`() {
+    fun `AGP 9_5_3 current uses modern application and library adapters`() {
         val result = runMatrixFixture(
-            agpVersion = "9.5.0",
-            gradleVersion = "9.9.0-rc-1",
+            agpVersion = "9.5.3",
+            gradleVersion = "9.9.3",
             localeSeed = "androidResources.localeFilters.add('fr')",
             localeAssertion = """
                 assert androidExt.androidResources.localeFilters.contains('en') : androidExt.androidResources.localeFilters
@@ -140,12 +165,21 @@ class AgpCompatibilityFunctionalTest {
             """.trimIndent(),
         )
 
-        assertTrue(result.output.contains("AGP_MATRIX_OK 9.5.0"), result.output)
+        assertTrue(result.output.contains("AGP_MATRIX_OK 9.5.3"), result.output)
         assertDriftWarnings(result)
     }
 
     @Test
-    fun `AGP 9_5_0 and KGP 2_4_0 configure a KMP-native Android library with cache reuse`() {
+    fun `AGP 9_5_3 and KGP 2_4_0 configure a KMP-native Android library with cache reuse`() {
+        assertKmpNativeAndroidLibrary(kgpVersion = "2.4.0")
+    }
+
+    @Test
+    fun `AGP 9_5_3 and KGP 2_5_0 configure a KMP-native Android library with cache reuse`() {
+        assertKmpNativeAndroidLibrary(kgpVersion = "2.5.0")
+    }
+
+    private fun assertKmpNativeAndroidLibrary(kgpVersion: String) {
         publishPluginFixture()
         write(
             "settings.gradle",
@@ -172,8 +206,8 @@ class AgpCompatibilityFunctionalTest {
             "build.gradle",
             """
             plugins {
-                id 'org.jetbrains.kotlin.multiplatform' version '2.4.0' apply false
-                id 'com.android.kotlin.multiplatform.library' version '9.5.0' apply false
+                id 'org.jetbrains.kotlin.multiplatform' version '$kgpVersion' apply false
+                id 'com.android.kotlin.multiplatform.library' version '9.5.3' apply false
                 id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
             }
 
@@ -211,7 +245,7 @@ class AgpCompatibilityFunctionalTest {
                 void verifyValues() {
                     assert compileSdk.get() == 35 : compileSdk.get()
                     assert minSdk.get() == 24 : minSdk.get()
-                    println 'KMP_NATIVE_ANDROID_OK AGP 9.5.0 KGP 2.4.0'
+                    println 'KMP_NATIVE_ANDROID_OK AGP 9.5.3 KGP $kgpVersion'
                 }
             }
 
@@ -252,16 +286,16 @@ class AgpCompatibilityFunctionalTest {
         )
         val first = GradleRunner.create()
             .withProjectDir(projectDir)
-            .withGradleVersion("9.9.0-rc-1")
+            .withGradleVersion("9.9.3")
             .withArguments(arguments)
             .build()
         val second = GradleRunner.create()
             .withProjectDir(projectDir)
-            .withGradleVersion("9.9.0-rc-1")
+            .withGradleVersion("9.9.3")
             .withArguments(arguments)
             .build()
 
-        assertTrue(first.output.contains("KMP_NATIVE_ANDROID_OK AGP 9.5.0 KGP 2.4.0"), first.output)
+        assertTrue(first.output.contains("KMP_NATIVE_ANDROID_OK AGP 9.5.3 KGP $kgpVersion"), first.output)
         assertTrue(first.output.contains("Configuration cache entry stored."), first.output)
         assertTrue(
             first.output.contains(
@@ -270,7 +304,7 @@ class AgpCompatibilityFunctionalTest {
             ),
             first.output,
         )
-        assertTrue(second.output.contains("KMP_NATIVE_ANDROID_OK AGP 9.5.0 KGP 2.4.0"), second.output)
+        assertTrue(second.output.contains("KMP_NATIVE_ANDROID_OK AGP 9.5.3 KGP $kgpVersion"), second.output)
         assertTrue(second.output.contains("Reusing configuration cache."), second.output)
     }
 
@@ -314,7 +348,7 @@ class AgpCompatibilityFunctionalTest {
             "build.gradle",
             """
             plugins {
-                id 'com.android.application' version '9.5.0' apply false
+                id 'com.android.application' version '9.5.3' apply false
                 id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
             }
 
@@ -368,7 +402,7 @@ class AgpCompatibilityFunctionalTest {
 
         val result = GradleRunner.create()
             .withProjectDir(projectDir)
-            .withGradleVersion("9.9.0-rc-1")
+            .withGradleVersion("9.9.3")
             .withArguments("--stacktrace", ":app:printMergedManifest")
             .build()
 
@@ -687,7 +721,7 @@ class AgpCompatibilityFunctionalTest {
             .build()
     }
 
-    private fun writeKgpBuildConfigFixture() {
+    private fun writeKgpBuildConfigFixture(kgpVersion: String = "2.4.0") {
         publishPluginFixture()
         write(
             "settings.gradle",
@@ -710,7 +744,7 @@ class AgpCompatibilityFunctionalTest {
             "build.gradle",
             """
             plugins {
-                id 'org.jetbrains.kotlin.multiplatform' version '2.4.0' apply false
+                id 'org.jetbrains.kotlin.multiplatform' version '$kgpVersion' apply false
                 id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
             }
 
@@ -899,7 +933,7 @@ class AgpCompatibilityFunctionalTest {
     }
 
     @Test
-    fun `AGP 9_5_0 receives SDK levels from the KiteConfig alone and still runs the diagnostic tasks`() {
+    fun `AGP 9_5_3 receives SDK levels from the KiteConfig alone and still runs the diagnostic tasks`() {
         writeConfigOnlySdkLevelsFixture()
 
         // A regular task: the wiring supplies compileSdk/minSdk/targetSdk from nothing.
@@ -931,7 +965,7 @@ class AgpCompatibilityFunctionalTest {
 
     private fun runConfigOnlyFixture(task: String): BuildResult = GradleRunner.create()
         .withProjectDir(projectDir)
-        .withGradleVersion("9.9.0-rc-1")
+        .withGradleVersion("9.9.3")
         .withArguments("--stacktrace", task)
         .build()
 
@@ -963,7 +997,7 @@ class AgpCompatibilityFunctionalTest {
             "build.gradle",
             """
             plugins {
-                id 'com.android.application' version '9.5.0' apply false
+                id 'com.android.application' version '9.5.3' apply false
                 id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
             }
 
@@ -1049,11 +1083,11 @@ class AgpCompatibilityFunctionalTest {
     fun `the debug build type gets its own identifier and label`() {
         val sdk = androidSdkDirectory()
         assumeTrue(sdk != null, "no Android SDK on this host")
-        writeDebugIdentityFixture(agpVersion = "9.5.0", sdk = sdk!!)
+        writeDebugIdentityFixture(agpVersion = "9.5.3", sdk = sdk!!)
 
         val result = GradleRunner.create()
             .withProjectDir(projectDir)
-            .withGradleVersion("9.9.0-rc-1")
+            .withGradleVersion("9.9.3")
             .withArguments("--stacktrace", ":app:printMergedManifests")
             .build()
 
@@ -1090,11 +1124,11 @@ class AgpCompatibilityFunctionalTest {
     fun `a debug build type the module does not declare stops the build`() {
         val sdk = androidSdkDirectory()
         assumeTrue(sdk != null, "no Android SDK on this host")
-        writeDebugIdentityFixture(agpVersion = "9.5.0", sdk = sdk!!, debugSection = MISNAMED_DEBUG_BUILD_TYPE)
+        writeDebugIdentityFixture(agpVersion = "9.5.3", sdk = sdk!!, debugSection = MISNAMED_DEBUG_BUILD_TYPE)
 
         val failure = GradleRunner.create()
             .withProjectDir(projectDir)
-            .withGradleVersion("9.9.0-rc-1")
+            .withGradleVersion("9.9.3")
             .withArguments("--stacktrace", ":app:help")
             .buildAndFail()
 
@@ -1233,7 +1267,7 @@ class AgpCompatibilityFunctionalTest {
             "build.gradle",
             """
             plugins {
-                id 'com.android.application' version '9.5.0' apply false
+                id 'com.android.application' version '9.5.3' apply false
                 id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
             }
 
@@ -1280,7 +1314,7 @@ class AgpCompatibilityFunctionalTest {
 
         GradleRunner.create()
             .withProjectDir(projectDir)
-            .withGradleVersion("9.9.0-rc-1")
+            .withGradleVersion("9.9.3")
             .withArguments("--stacktrace", ":app:assembleDebug", ":app:assembleRelease")
             .build()
 

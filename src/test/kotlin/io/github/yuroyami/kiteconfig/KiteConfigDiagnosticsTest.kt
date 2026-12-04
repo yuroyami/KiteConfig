@@ -533,7 +533,7 @@ class KiteConfigDiagnosticsTest {
                 activeAgpVersion = "9.6.0",
                 kgpRequired = true,
                 kgpOnClasspath = true,
-                activeKgpVersion = "2.5.0",
+                activeKgpVersion = "2.6.0",
             ),
         )
 
@@ -542,14 +542,14 @@ class KiteConfigDiagnosticsTest {
         assertEquals("9.6.0", agp.actual)
         val kgp = relevant.single { it.id == "KTCNFG062" }
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, kgp.severity)
-        assertEquals("2.5.0", kgp.actual)
+        assertEquals("2.6.0", kgp.actual)
 
         val irrelevant = KiteConfigDiagnosticEngine.evaluate(
             quietContext().copy(
                 agpOnClasspath = true,
                 activeAgpVersion = "9.6.0",
                 kgpOnClasspath = true,
-                activeKgpVersion = "2.5.0",
+                activeKgpVersion = "2.6.0",
             ),
         )
         assertEquals(

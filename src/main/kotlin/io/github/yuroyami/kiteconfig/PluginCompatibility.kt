@@ -42,7 +42,7 @@ internal fun isSupportedKgpVersion(value: String): Boolean {
     // suffixes.
     if (!STABLE_KGP_RUNTIME_VERSION.matches(value.trim())) return false
     val version = parseToolVersion(value) ?: return false
-    return version >= ToolVersion(2, 4, 0) && version < ToolVersion(2, 5, 0)
+    return version >= ToolVersion(2, 4, 0) && version < ToolVersion(2, 6, 0)
 }
 
 /**

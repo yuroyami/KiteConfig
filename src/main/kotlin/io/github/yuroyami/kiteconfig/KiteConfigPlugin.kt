@@ -681,12 +681,12 @@ public class KiteConfigPlugin : Plugin<Project> {
                 val kgpVersion = activeKgpVersion
                     ?: throw GradleException(
                         "[KITECONFIG-COMPAT-003] Could not determine the active Kotlin Gradle plugin version. " +
-                            "This kiteconfig build supports KGP 2.4.x."
+                            "This kiteconfig build supports KGP 2.4.x and 2.5.x."
                     )
                 if (!isSupportedKgpVersion(kgpVersion) && !ext.effectiveIgnoreVersionGuards.get()) {
                     throw GradleException(
                         "[KITECONFIG-COMPAT-004] Unsupported Kotlin Gradle plugin $kgpVersion; " +
-                            "this kiteconfig build supports KGP 2.4.x. " +
+                            "this kiteconfig build supports KGP 2.4.x and 2.5.x. " +
                             "Set kiteConfig { ignoreVersionGuards = true } to proceed anyway."
                     )
                 }

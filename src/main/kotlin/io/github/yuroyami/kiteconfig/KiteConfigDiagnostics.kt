@@ -1633,8 +1633,8 @@ private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: Kite
                     KiteConfigDiagnosticSeverity.ERROR,
                     "Kotlin Gradle plugin compatibility",
                     "Could not determine the active Kotlin Gradle plugin version.",
-                    "Use a KGP 2.4.x release.",
-                    expected = "2.4.x",
+                    "Use a KGP 2.4.x or 2.5.x release.",
+                    expected = "2.4.x or 2.5.x",
                 ),
             )
 
@@ -1645,8 +1645,8 @@ private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: Kite
                     "Kotlin Gradle plugin compatibility",
                     "Active Kotlin Gradle plugin ${context.activeKgpVersion} is unsupported." +
                         if (context.versionGuardsIgnored) " ignoreVersionGuards keeps it active." else "",
-                    "Use a KGP 2.4.x release.",
-                    expected = "2.4.x",
+                    "Use a KGP 2.4.x or 2.5.x release.",
+                    expected = "2.4.x or 2.5.x",
                     actual = context.activeKgpVersion,
                 ),
             )
