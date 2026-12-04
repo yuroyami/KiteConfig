@@ -306,6 +306,123 @@ class AgpCompatibilityFunctionalTest {
         assertDriftWarnings(result)
     }
 
+    // Every AGP 9 version uses the modern adapter, which is compiled against the newest
+    // AGP 9 API. These two fixtures run the oldest AGP 9 line and one in the middle of the
+    // range, so a call to an API that a later AGP 9 version added fails here.
+
+    @Test
+    fun `AGP 9_0_1 uses modern application and library adapters`() = assertModernAdapters("9.0.1")
+
+    @Test
+    fun `AGP 9_2_1 uses modern application and library adapters`() = assertModernAdapters("9.2.1")
+
+    private fun assertModernAdapters(agpVersion: String) {
+        val result = runMatrixFixture(
+            agpVersion = agpVersion,
+            gradleVersion = "9.9.3",
+            localeSeed = "androidResources.localeFilters.add('fr')",
+            localeAssertion = """
+                assert androidExt.androidResources.localeFilters.contains('en') : androidExt.androidResources.localeFilters
+                assert androidExt.androidResources.localeFilters.contains('pt-rBR') : androidExt.androidResources.localeFilters
+                assert !androidExt.androidResources.localeFilters.contains('fr') : androidExt.androidResources.localeFilters
+            """.trimIndent(),
+        )
+
+        assertTrue(result.output.contains("AGP_MATRIX_OK $agpVersion"), result.output)
+        assertDriftWarnings(result)
+    }
+
+    /**
+     * The desktop values go through the Compose Gradle plugin. The other tests run the
+     * newest supported Compose line only. This fixture runs the oldest one.
+     */
+    @Test
+    fun `Compose 1_11_1 receives the desktop identity`() {
+        publishPluginFixture()
+        write(
+            "settings.gradle.kts",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri(file("plugin-repository")) }
+                    google()
+                    mavenCentral()
+                    gradlePluginPortal()
+                }
+            }
+            dependencyResolutionManagement {
+                repositories {
+                    google()
+                    mavenCentral()
+                }
+            }
+            rootProject.name = "compose-floor-fixture"
+            include(":shared", ":desktopApp")
+            """.trimIndent(),
+        )
+        write(
+            "build.gradle.kts",
+            """
+            plugins {
+                id("org.jetbrains.kotlin.multiplatform") version "2.5.0" apply false
+                id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
+                id("org.jetbrains.compose") version "1.11.1" apply false
+                id("io.github.yuroyami.kiteconfig") version "test-fixture"
+            }
+            kiteConfig {
+                modules { shared = ":shared" }
+                appName = "Demo"
+                version = "1.2.3"
+                appId = "com.acme.app"
+            }
+            """.trimIndent(),
+        )
+        write(
+            "shared/build.gradle.kts",
+            """
+            plugins { id("org.jetbrains.kotlin.multiplatform") }
+            kotlin { jvm() }
+            """.trimIndent(),
+        )
+        write(
+            "desktopApp/build.gradle.kts",
+            """
+            plugins {
+                id("org.jetbrains.kotlin.multiplatform")
+                id("org.jetbrains.kotlin.plugin.compose")
+                id("org.jetbrains.compose")
+            }
+            kotlin { jvm() }
+            compose.desktop {
+                application {
+                    mainClass = "MainKt"
+                    nativeDistributions { packageName = "StaleName" }
+                }
+            }
+            tasks.register("printDesktopIdentity") {
+                val distributions = compose.desktop.application.nativeDistributions
+                doLast {
+                    println("PACKAGE_NAME=" + distributions.packageName)
+                    println("PACKAGE_VERSION=" + distributions.packageVersion)
+                    println("BUNDLE_ID=" + distributions.macOS.bundleID)
+                    println("BUILD_VERSION=" + distributions.macOS.packageBuildVersion)
+                }
+            }
+            """.trimIndent(),
+        )
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withGradleVersion("9.9.3")
+            .withArguments("--stacktrace", ":desktopApp:printDesktopIdentity")
+            .build()
+
+        assertTrue(result.output.contains("PACKAGE_NAME=Demo"), result.output)
+        assertTrue(result.output.contains("PACKAGE_VERSION=1.2.3"), result.output)
+        assertTrue(result.output.contains("BUNDLE_ID=com.acme.app"), result.output)
+        assertTrue(result.output.contains("BUILD_VERSION=1001002030"), result.output)
+    }
+
     // The fixture asserts versionName 2.3.4 and versionCode 1002003040. Both must come from
     // android { version }, not from the shared version. The resource filter must hold the
     // android locale list, not the shared one.
