@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteconfig
 
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -61,5 +62,20 @@ class PluginCompatibilityTest {
         assertFalse(isSupportedComposeVersion("1.10.9"))
         assertFalse(isSupportedComposeVersion("1.14.0"))
         assertFalse(isSupportedComposeVersion("not-a-version"))
+    }
+
+    @Test
+    fun `a compose version outside the range stops the desktop wiring`() {
+        val message = unsupportedComposeMessage("1.10.3", guardsIgnored = false)
+
+        assertTrue(message!!.startsWith("[KITECONFIG-COMPAT-008] Unsupported Compose Gradle plugin 1.10.3;"), message)
+        assertTrue(message.contains("ignoreVersionGuards = true"), message)
+    }
+
+    @Test
+    fun `the compose gate lets a supported, an ignored and an unknown version pass`() {
+        assertNull(unsupportedComposeMessage("1.13.0", guardsIgnored = false))
+        assertNull(unsupportedComposeMessage("1.14.0-alpha01", guardsIgnored = true))
+        assertNull(unsupportedComposeMessage(null, guardsIgnored = false))
     }
 }

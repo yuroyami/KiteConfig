@@ -631,6 +631,9 @@ public class KiteConfigPlugin : Plugin<Project> {
                 val offMatrix = buildList {
                     activeAgpVersion?.takeIf { !isSupportedAgpVersion(it) }?.let { add("AGP $it") }
                     activeKgpVersion?.takeIf { !isSupportedKgpVersion(it) }?.let { add("KGP $it") }
+                    if (COMPOSE_ON_CLASSPATH) {
+                        runtimeComposeVersion()?.takeIf { !isSupportedComposeVersion(it) }?.let { add("Compose $it") }
+                    }
                 }
                 if (offMatrix.isNotEmpty()) {
                     target.logger.warn(
@@ -704,6 +707,10 @@ public class KiteConfigPlugin : Plugin<Project> {
                             "and kiteconfig share a classloader. No requested desktop value was silently skipped."
                     )
                 }
+                // The same gate as the AGP and Kotlin values above: no desktop value is set
+                // through a Compose version that KiteConfig was not tested with.
+                unsupportedComposeMessage(runtimeComposeVersion(), ext.effectiveIgnoreVersionGuards.get())
+                    ?.let { throw GradleException(it) }
                 val selectedDesktopApps = ext.effectiveDesktopApps.get()
                 selectedDesktopApps.forEach { validateGradleProjectPath(it, "modules { desktopApps }") }
                 if (selectedDesktopApps.distinct().size != selectedDesktopApps.size) {

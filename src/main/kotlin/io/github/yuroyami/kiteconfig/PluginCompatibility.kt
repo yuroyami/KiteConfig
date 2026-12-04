@@ -55,3 +55,14 @@ internal fun isSupportedComposeVersion(value: String): Boolean {
     val version = parseToolVersion(value) ?: return false
     return version >= ToolVersion(1, 11, 0) && version < ToolVersion(1, 14, 0)
 }
+
+/**
+ * The error for a Compose Gradle plugin version outside the supported range, or `null` when
+ * the build may go on. An unknown version does not stop the build: `kiteDoctor` reports it.
+ */
+internal fun unsupportedComposeMessage(composeVersion: String?, guardsIgnored: Boolean): String? {
+    if (composeVersion == null || guardsIgnored || isSupportedComposeVersion(composeVersion)) return null
+    return "[KITECONFIG-COMPAT-008] Unsupported Compose Gradle plugin $composeVersion; " +
+        "this kiteconfig build supports Compose 1.11.0 through 1.13.x. " +
+        "Set kiteConfig { ignoreVersionGuards = true } to proceed anyway."
+}
