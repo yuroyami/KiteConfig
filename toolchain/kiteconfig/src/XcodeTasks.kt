@@ -68,9 +68,16 @@ fun checkXcodeProject(
     val pbxproj = pbxprojFile(root, xcodeProject) ?: return
     val original = readUtf8SnapshotStrict(pbxproj).text
     val result = rewrite(original, version, rebuild, buildNumber, appId, iosBundleId, locales, targets)
-    check(result.text == original) {
+    // Only a value that differs fails. Xcode may spell the same value another way, with quotes or in another order.
+    check(result.changedSettings.isEmpty()) {
         "${pbxproj.path} does not match plugins: kiteconfig. A sync would change " +
             "${result.changedSettings.sorted().joinToString()}. Run ./kotlin do kiteSyncIos and commit the file."
+    }
+    if (result.reformattedSettings.isNotEmpty()) {
+        println(
+            "[kiteconfig] ${pbxproj.path} matches. A sync would only respell " +
+                "${result.reformattedSettings.sorted().joinToString()}.",
+        )
     }
 }
 

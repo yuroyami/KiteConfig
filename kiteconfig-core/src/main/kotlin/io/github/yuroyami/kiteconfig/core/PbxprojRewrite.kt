@@ -45,6 +45,13 @@ private fun pbxQuoted(value: String): String {
 /** The characters Xcode's own parser accepts in a value written without quotes. */
 internal val PBX_UNQUOTED = Regex("[A-Za-z0-9_$/:.-]+")
 
+/** What Xcode itself leaves without quotes. It quotes a value with any other character, such as a hyphen. */
+private val XCODE_UNQUOTED = Regex("[A-Za-z0-9_$/.]+")
+
+/** [value] spelled the way Xcode saves it, so a save in Xcode does not change the line again. */
+private fun pbxXcodeLiteral(value: String): String =
+    if (XCODE_UNQUOTED.matches(value)) value else pbxQuoted(value)
+
 /**
  * The value [literal] stands for, with its quotes and escapes removed.
  * Null when Xcode could read it differently: an escape other than `\\` or `\"`, or an
@@ -185,7 +192,7 @@ public fun rewritePbxproj(
             add(SettingRewrite("INFOPLIST_KEY_CFBundleDisplayName", appName, "INFOPLIST_KEY_CFBundleDisplayName = $quoted;", required = false))
             add(SettingRewrite("INFOPLIST_KEY_CFBundleName", appName, "INFOPLIST_KEY_CFBundleName = $quoted;", required = false))
         }
-        if (bundleId != null) add(SettingRewrite("PRODUCT_BUNDLE_IDENTIFIER", bundleId, "PRODUCT_BUNDLE_IDENTIFIER = $bundleId;"))
+        if (bundleId != null) add(SettingRewrite("PRODUCT_BUNDLE_IDENTIFIER", bundleId, "PRODUCT_BUNDLE_IDENTIFIER = ${pbxXcodeLiteral(bundleId)};"))
         if (appIconName != null) {
             add(
                 SettingRewrite(
@@ -300,7 +307,7 @@ public fun rewritePbxproj(
                         separator = ",\n$entryIndent",
                         prefix = "knownRegions = (\n$entryIndent",
                         postfix = ",\n$baseIndent);",
-                    ) { region -> if (Regex("[A-Za-z0-9_.-]+").matches(region)) region else pbxQuoted(region) }
+                    ) { region -> pbxXcodeLiteral(region) }
                     replacements += TextReplacement(location.assignmentRange, replacement)
                     val current = original.substring(location.assignmentRange)
                     when {

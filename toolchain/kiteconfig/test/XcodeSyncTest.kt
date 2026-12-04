@@ -69,6 +69,29 @@ class XcodeSyncTest {
         check(root)
     }
 
+    // Xcode may write the same value with quotes. That is not a difference in value.
+    @Test
+    fun `the check passes when Xcode wrote the same values with other quotes`() {
+        val root = project()
+        sync(root)
+        val synced = root.pbxproj().readText()
+        val respelled = synced.replace(
+            "PRODUCT_BUNDLE_IDENTIFIER = com.acme.app;",
+            "PRODUCT_BUNDLE_IDENTIFIER = \"com.acme.app\";",
+        )
+        assertTrue(respelled != synced, "the fixture must hold the bundle id")
+        root.pbxproj().writeText(respelled)
+
+        check(root)
+    }
+
+    @Test
+    fun `a sync writes a region with a hyphen in quotes, as Xcode does`() {
+        val root = project()
+        sync(root)
+        assertTrue("\"pt-BR\"," in root.pbxproj().readText(), root.pbxproj().readText())
+    }
+
     @Test
     fun `an unknown target name fails and leaves the file alone`() {
         val root = project()

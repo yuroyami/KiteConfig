@@ -318,7 +318,8 @@ class PbxprojRewriteTest {
         val r = rewritePbxproj(project, null, null, null, null, listOf("pt-rBR", "fr"))
         assertTrue(r.errors.isEmpty(), r.errors.toString())
         assertTrue(r.text.contains("en,"), r.text)
-        assertTrue(r.text.contains("pt-BR,"), r.text)
+        // Xcode saves a region with a hyphen in quotes.
+        assertTrue(r.text.contains("\"pt-BR\","), r.text)
         assertTrue(r.text.contains("fr,"), r.text)
     }
 
@@ -356,6 +357,25 @@ class PbxprojRewriteTest {
             rootObject = EE00000000000000000000EE;
         }
     """.trimIndent()
+
+    // Xcode quotes a value with a hyphen. Writing it the same way stops the two tools from
+    // changing the line back and forth.
+    @Test
+    fun `a bundle id with a hyphen is written in quotes and a second rewrite changes nothing`() {
+        val original = appProject("PRODUCT_BUNDLE_IDENTIFIER = com.old.app;", "( en, Base, \"pt-BR\", )")
+
+        val first = rewritePbxproj(original, null, null, null, "com.example.my-app", listOf("en", "pt-BR"))
+
+        assertTrue(first.errors.isEmpty(), first.errors.toString())
+        assertTrue(first.text.contains("PRODUCT_BUNDLE_IDENTIFIER = \"com.example.my-app\";"), first.text)
+        assertTrue(first.text.contains("\"pt-BR\","), first.text)
+        assertEquals(setOf("PRODUCT_BUNDLE_IDENTIFIER"), first.changedSettings)
+
+        val second = rewritePbxproj(first.text, null, null, null, "com.example.my-app", listOf("en", "pt-BR"))
+        assertEquals(first.text, second.text)
+        assertEquals(emptySet<String>(), second.changedSettings)
+        assertEquals(emptySet<String>(), second.reformattedSettings)
+    }
 
     @Test
     fun `settings that already hold the configured value are not reported`() {
