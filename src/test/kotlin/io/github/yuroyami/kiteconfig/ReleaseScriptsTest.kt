@@ -154,4 +154,67 @@ class ReleaseScriptsTest {
         assertTrue(workflow.contains("build/install-script/install-kiteconfig.sh \\"), workflow)
         assertTrue(workflow.contains("build/install-script/install-kiteconfig.sh.sha256 \\"), workflow)
     }
+
+    /** A `gh` that answers `run list` with the JSON that the test gives. */
+    private fun fakeGhRuns() = fakeTool(
+        "gh",
+        """
+        echo "${'$'}*" >> "${'$'}CALLS"
+        printf '%s' "${'$'}FAKE_RUNS"
+        """.trimIndent(),
+    )
+
+    private fun requireGreenCi(runs: String): Run {
+        fakeGhRuns()
+        return run("require-green-ci.sh", "abc123", env = mapOf("FAKE_RUNS" to runs))
+    }
+
+    @Test
+    fun `a commit with a green CI run may publish`() {
+        val result = requireGreenCi("""[{"status":"completed","conclusion":"success","url":"https://example.com/1"}]""")
+
+        assertEquals(0, result.exitCode, result.output)
+        assertEquals(listOf("run list --workflow ci.yml --commit abc123 --limit 20 --json status,conclusion,url"), result.calls)
+    }
+
+    @Test
+    fun `a commit with a failed CI run does not publish`() {
+        val result = requireGreenCi("""[{"status":"completed","conclusion":"failure","url":"https://example.com/1"}]""")
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("CI did not pass for commit abc123"), result.output)
+    }
+
+    @Test
+    fun `a newer failed run wins over an older green run`() {
+        val result = requireGreenCi(
+            """[{"status":"completed","conclusion":"failure","url":"u2"},{"status":"completed","conclusion":"success","url":"u1"}]""",
+        )
+
+        assertEquals(1, result.exitCode, result.output)
+    }
+
+    @Test
+    fun `a commit whose CI still runs does not publish`() {
+        val result = requireGreenCi("""[{"status":"in_progress","conclusion":"","url":"https://example.com/1"}]""")
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("CI still runs for commit abc123"), result.output)
+    }
+
+    @Test
+    fun `a commit with no CI run does not publish`() {
+        val result = requireGreenCi("[]")
+
+        assertEquals(1, result.exitCode, result.output)
+        assertTrue(result.output.contains("has no run for commit abc123"), result.output)
+    }
+
+    @Test
+    fun `the stage job checks CI before it builds`() {
+        val workflow = File(".github/workflows/publish.yml").readText()
+        val check = workflow.indexOf(".github/scripts/require-green-ci.sh \"${'$'}GITHUB_SHA\"")
+        val build = workflow.indexOf("./gradlew")
+        assertTrue(check in 0 until build, "the CI check must be the first step that runs a command")
+    }
 }

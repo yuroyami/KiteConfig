@@ -16,6 +16,9 @@ jobs:
   stage:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.release.outputs.version }}
     steps:
@@ -23,6 +26,14 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           fetch-depth: 0
+
+      # This workflow builds on Linux only. The other systems, JDK 17 and the Kotlin
+      # Toolchain plugin are checked by the CI run of the same commit.
+      - name: Require a green CI run of the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: .github/scripts/require-green-ci.sh "$GITHUB_SHA"
 
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
