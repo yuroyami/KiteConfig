@@ -433,12 +433,24 @@ tasks.named<Jar>("javadocJar") {
 // KGP in the SAME classloader as the plugin under test, matching the documented
 // consumer setup (kotlin declared in the root plugins block).
 val testKitPluginClasspath: Configuration = configurations.create("testKitPluginClasspath")
+// -PkiteconfigTestKotlin=2.4.21 runs the functional tests on another supported Kotlin
+// version. The default is the catalog version, which is the newest supported one.
+val testKotlinVersion: String? = providers.gradleProperty("kiteconfigTestKotlin").orNull
+if (testKotlinVersion != null) {
+    // The lock file holds the catalog version, so this one configuration leaves the lock.
+    testKitPluginClasspath.resolutionStrategy.deactivateDependencyLocking()
+}
 dependencies {
-    testKitPluginClasspath(libs.kotlin.gradle.plugin)
-    testKitPluginClasspath(libs.compose.gradle.plugin)
     // org.jetbrains.compose refuses to apply without the Kotlin Compose compiler
     // plugin also on the classpath, so fixtures that apply it need both.
-    testKitPluginClasspath(libs.kotlin.compose.compiler.gradle.plugin)
+    if (testKotlinVersion != null) {
+        testKitPluginClasspath("org.jetbrains.kotlin:kotlin-gradle-plugin:$testKotlinVersion")
+        testKitPluginClasspath("org.jetbrains.kotlin:compose-compiler-gradle-plugin:$testKotlinVersion")
+    } else {
+        testKitPluginClasspath(libs.kotlin.gradle.plugin)
+        testKitPluginClasspath(libs.kotlin.compose.compiler.gradle.plugin)
+    }
+    testKitPluginClasspath(libs.compose.gradle.plugin)
 }
 tasks.named<org.gradle.plugin.devel.tasks.PluginUnderTestMetadata>("pluginUnderTestMetadata") {
     pluginClasspath.from(testKitPluginClasspath)

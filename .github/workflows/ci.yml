@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   compatibility:
-    name: ${{ matrix.os }} / JDK ${{ matrix.java }} / wrapper
+    name: ${{ matrix.os }} / JDK ${{ matrix.java }} / wrapper${{ matrix.kotlin && format(' / Kotlin {0}', matrix.kotlin) || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +27,12 @@ jobs:
             gradle-args: -x test
           - os: ubuntu-24.04
             java: 21
+          # The functional tests run on the newest supported Kotlin by default. This entry
+          # runs them on the newest 2.4.x release, the other supported line.
+          - os: ubuntu-24.04
+            java: 21
+            kotlin: '2.4.21'
+            gradle-args: -PkiteconfigTestKotlin=2.4.21
           - os: macos-15
             java: 21
           - os: windows-2025
@@ -101,7 +107,7 @@ jobs:
           ./gradlew -p "$CONSUMER_DIR" verifyPluginOnJdk17 --no-configuration-cache --no-daemon --stacktrace
 
       - name: Exercise Gradle floor and real AGP consumer builds
-        if: matrix.os == 'ubuntu-24.04' && matrix.java == 21
+        if: matrix.os == 'ubuntu-24.04' && matrix.java == 21 && !matrix.kotlin
         shell: bash
         run: |
           # The documented contributor command, with the cache flags it documents.
@@ -122,7 +128,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-reports-${{ matrix.os }}-jdk${{ matrix.java }}-wrapper
+          name: test-reports-${{ matrix.os }}-jdk${{ matrix.java }}-wrapper${{ matrix.kotlin && format('-kotlin{0}', matrix.kotlin) || '' }}
           path: |
             build/reports/tests/
             kiteconfig-core/build/reports/tests/
