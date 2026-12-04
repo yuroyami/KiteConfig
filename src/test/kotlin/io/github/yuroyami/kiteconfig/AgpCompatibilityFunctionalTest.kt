@@ -82,6 +82,65 @@ class AgpCompatibilityFunctionalTest {
         assertTrue(result.output.contains("GRADLE_FLOOR_OK 8.5"), result.output)
     }
 
+    // The documented setup is a Kotlin script. A Groovy script never reads the Kotlin metadata
+    // of the plugin classes, so only a Kotlin script proves that the kiteConfig block compiles.
+    private fun runKotlinDslFloorFixture(gradleVersion: String): BuildResult {
+        publishPluginFixture()
+        write(
+            "settings.gradle.kts",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri(file("plugin-repository")) }
+                    gradlePluginPortal()
+                }
+            }
+            rootProject.name = "kotlin-dsl-floor-fixture"
+            """.trimIndent(),
+        )
+        write(
+            "build.gradle.kts",
+            """
+            plugins {
+                id("io.github.yuroyami.kiteconfig") version "test-fixture"
+            }
+
+            kiteConfig {
+                appName = "Kotlin DSL App"
+                version = "1.2.3"
+                appId = "dev.matrix.kotlindsl"
+                locales { tags = listOf("en", "fr") }
+                skip(ios)
+            }
+
+            tasks.register("verifyKotlinDsl") {
+                val name = kiteConfig.appName
+                val code = kiteConfig.versionCode
+                doLast { println("KOTLIN_DSL_OK " + name.get() + " " + code.get()) }
+            }
+            """.trimIndent(),
+        )
+        return GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withGradleVersion(gradleVersion)
+            .withArguments("--stacktrace", "verifyKotlinDsl", "kiteVerify")
+            .build()
+    }
+
+    @Test
+    fun `a Kotlin script build compiles the kiteConfig block on the Gradle 8_5 floor`() {
+        val result = runKotlinDslFloorFixture("8.5")
+
+        assertTrue(result.output.contains("KOTLIN_DSL_OK Kotlin DSL App 1001002030"), result.output)
+    }
+
+    @Test
+    fun `a Kotlin script build compiles the kiteConfig block on Gradle 8_14`() {
+        val result = runKotlinDslFloorFixture("8.14.4")
+
+        assertTrue(result.output.contains("KOTLIN_DSL_OK Kotlin DSL App 1001002030"), result.output)
+    }
+
     @Test
     fun `KGP 2_4_0 applies on the Gradle 8_5 floor with fields-only BuildConfig`() {
         writeKgpBuildConfigFixture()
