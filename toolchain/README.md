@@ -5,7 +5,7 @@ This folder holds a KiteConfig plugin for it.
 The plugin reads one `plugins: kiteconfig:` block in a `module.yaml` and does three things:
 
 - It generates the `KiteBuildConfig` object for the module.
-- It writes the version, the build number, the bundle id and the locales into an Xcode project.
+- It writes the version, the build number, the bundle id and the known regions into an Xcode project.
 - It checks that the Android settings of the module agree with the block.
 
 The Gradle plugin and this plugin share the same code for these jobs.
@@ -182,6 +182,24 @@ It keeps a backup next to the file, as `project.pbxproj.kiteconfig.bak`.
 It also creates a `.kiteconfig/` folder in the module, for a lock file.
 Add `*.kiteconfig.bak` and `.kiteconfig/` to your `.gitignore`.
 Commit the changed `project.pbxproj`.
+
+### Add the locales to Info.plist yourself
+
+Warning: the plugin writes the locales only into `knownRegions` of the Xcode project. It does not change `Info.plist`.
+
+A Compose app has no `.lproj` folders. For such an app, iOS reads the languages from the `CFBundleLocalizations` key of `Info.plist`.
+Without that key, iOS sees no languages.
+Add the key to the `Info.plist` of the app, with one `string` for each tag in `locales`:
+
+```xml
+<key>CFBundleLocalizations</key>
+<array>
+    <string>en</string>
+    <string>pt-BR</string>
+</array>
+```
+
+Change this list each time you change `locales`. No check compares the two.
 
 The `kiteIos` check runs in `./kotlin check`.
 It fails when the file does not match the block and tells you to run `./kotlin do kiteSyncIos`.

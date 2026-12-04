@@ -30,4 +30,11 @@ class ToolchainDocsTest {
         assertTrue(download in 0 until check, "the download step comes first")
         assertTrue(check in 0 until run, "the checksum step comes before the run")
     }
+
+    @Test
+    fun `the readme names the manual CFBundleLocalizations step`() {
+        val section = toolchainReadme.substringAfter("## The Xcode project").substringBefore("\n## ")
+        assertTrue(section.contains("<key>CFBundleLocalizations</key>"), section)
+        assertTrue(section.contains("It does not change `Info.plist`"), section)
+    }
 }
