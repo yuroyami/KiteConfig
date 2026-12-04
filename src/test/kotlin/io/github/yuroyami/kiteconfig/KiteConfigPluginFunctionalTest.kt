@@ -609,6 +609,32 @@ class KiteConfigPluginFunctionalTest {
      * which is the worst place to find out.
      */
     @Test
+    fun `the error for a shared project without Kotlin Multiplatform names the project`() {
+        write("settings.gradle.kts", settingsWithShared())
+        write(
+            "build.gradle.kts",
+            """
+            plugins { id("io.github.yuroyami.kiteconfig") }
+            kiteConfig {
+                appName = "Demo"
+                version = "1.0.0"
+                appId = "com.example.demo"
+                modules { shared = ":shared" }
+                buildConfig { enabled = true }
+            }
+            """.trimIndent(),
+        )
+        write("shared/build.gradle.kts", "plugins { base }")
+
+        val failure = runAndFail("help")
+
+        assertTrue(
+            failure.output.contains("kiteConfig buildConfig project ':shared' does not apply org.jetbrains.kotlin.multiplatform."),
+            failure.output,
+        )
+    }
+
+    @Test
     fun `a Node-only target is refused for the browser worker`() {
         write("settings.gradle.kts", settingsWithShared())
         write(

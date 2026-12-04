@@ -748,7 +748,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             }
             if (ext.effectiveBuildConfigEnabled.get() && selectedSharedProject !in detectedKmpProjects) {
                 throw GradleException(
-                    "kiteConfig buildConfig project '\$selectedSharedProject' does not apply " +
+                    "kiteConfig buildConfig project '$selectedSharedProject' does not apply " +
                         "org.jetbrains.kotlin.multiplatform."
                 )
             }
