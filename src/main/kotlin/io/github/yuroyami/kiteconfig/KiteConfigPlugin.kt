@@ -1024,6 +1024,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             onlyIf { runCondition.get() }
             projectRootDir.set(root.layout.projectDirectory)
             infoPlistFile.set(ext.effectiveIosInfoPlist)
+            infoPlistExplicit.set(ext.effectiveIosInfoPlistExplicit)
             propagateAppName.set(ext.effectiveAppNameFor(KitePlatform.IOS).map { ext.appNameFlowsTo(KitePlatform.IOS).get() }.orElse(false))
             propagateMarketingVersion.set(
                 ext.effectiveIosMarketingVersion.map { ext.versionFlowsTo(KitePlatform.IOS).get() }.orElse(false)

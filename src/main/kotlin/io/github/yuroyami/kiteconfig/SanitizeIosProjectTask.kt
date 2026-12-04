@@ -71,10 +71,14 @@ internal abstract class SanitizeIosProjectTask : DefaultTask() {
         description = "Explicitly plan/apply KiteConfig keys and ios{} flags to a source XML Info.plist."
         conflictPolicy.convention(PlistConflictPolicy.FAIL)
         projectRootDir.convention(project.layout.projectDirectory)
+        infoPlistExplicit.convention(false)
     }
 
     @get:Internal abstract val projectRootDir: DirectoryProperty
     @get:Internal abstract val infoPlistFile: RegularFileProperty
+
+    /** True when the build script chose the plist path. A missing default path is not an error. */
+    @get:Input abstract val infoPlistExplicit: Property<Boolean>
 
     @get:Input abstract val propagateAppName: Property<Boolean>
     @get:Input abstract val propagateMarketingVersion: Property<Boolean>
@@ -103,10 +107,19 @@ internal abstract class SanitizeIosProjectTask : DefaultTask() {
             throw GradleException("Unsafe Info.plist path: ${failure.message}", failure)
         }
         if (!file.exists()) {
-            throw GradleException(
-                "Configured source Info.plist does not exist: ${file.path}. " +
-                    "For GENERATE_INFOPLIST_FILE projects, disable ios { infoPlist } and configure Xcode build settings instead."
+            // The same rule as SyncIosConfigTask: no source plist means a generated one,
+            // which KiteConfig does not maintain. Only a path chosen by hand is an error.
+            if (infoPlistExplicit.getOrElse(false)) {
+                throw GradleException(
+                    "kiteConfig { ios { infoPlist { path } } } points at a file that does not exist: " +
+                        "${file.path}. Fix the path, or remove it if the project generates its plist.",
+                )
+            }
+            logger.info(
+                "[kiteConfig] No source Info.plist at ${file.path}; the project generates one, so " +
+                    "KiteConfig left plist keys alone.",
             )
+            return
         }
 
         val stringEntries = buildList {

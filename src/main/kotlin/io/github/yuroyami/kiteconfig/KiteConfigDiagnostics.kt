@@ -1040,7 +1040,7 @@ internal object KiteConfigDiagnosticEngine {
                     KiteConfigDiagnosticSeverity.ERROR,
                     "iOS Info.plist",
                     "Configured source Info.plist does not exist at ${context.shortPath(plist)}.",
-                    "Correct ios { infoPlist } or disable ios { infoPlist } for a generated plist.",
+                    "Correct ios { infoPlist { path } }. A project that generates its plist needs no source file: kiteApply skips it.",
                     location = plist.path,
                 ),
             )
