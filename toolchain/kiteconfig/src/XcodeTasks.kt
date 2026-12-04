@@ -81,6 +81,13 @@ fun checkXcodeProject(
     }
 }
 
+/** The shared code names Gradle DSL in its messages. A `module.yaml` user needs the setting name. */
+internal fun String.inToolchainWords(): String = this
+    .replace("ios { xcodeTargets(...) }", "plugins: kiteconfig: ios: targets")
+    .replace("kiteConfig { locales }", "plugins: kiteconfig: locales")
+    .replace("kiteConfig { appName }", "plugins: kiteconfig: appName")
+    .replace("kiteConfig { version }", "plugins: kiteconfig: version")
+
 /** The `project.pbxproj` of [xcodeProject], or null when no Xcode project is configured. */
 private fun pbxprojFile(root: File, xcodeProject: String?): File? {
     if (xcodeProject == null) return null
@@ -98,6 +105,14 @@ private fun rewrite(
     locales: List<String>,
     targets: List<String>,
 ): PbxprojResult {
+    require(targets.none(String::isBlank) && targets.distinct().size == targets.size) {
+        "plugins: kiteconfig: ios: targets must hold unique names that are not blank."
+    }
+    // Every named target would get the same PRODUCT_BUNDLE_IDENTIFIER, and two apps cannot share one.
+    require(targets.size <= 1) {
+        "plugins: kiteconfig: ios: targets names ${targets.size} targets (${targets.joinToString()}), " +
+            "but the plugin writes one bundle id. Name one application target."
+    }
     val result = rewritePbxproj(
         original = original,
         marketingVersion = version,
@@ -108,7 +123,7 @@ private fun rewrite(
         targetNames = targets.toSet(),
     )
     check(result.errors.isEmpty()) {
-        "The Xcode project cannot be updated:\n" + result.errors.joinToString("\n") { "  $it" }
+        "The Xcode project cannot be updated:\n" + result.errors.joinToString("\n") { "  ${it.inToolchainWords()}" }
     }
     result.warnings.forEach { println("[kiteconfig] $it") }
     return result

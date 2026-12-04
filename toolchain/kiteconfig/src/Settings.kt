@@ -64,7 +64,10 @@ interface IosSettings {
     /** The `.xcodeproj` folder, relative to the module folder. Unset, the iOS command and check do nothing. */
     val xcodeProject: String?
 
-    /** The application targets to update. Empty means every application target. */
+    /**
+     * The application target to update, as a list with one name.
+     * Empty means the only application target. A project with several application targets needs the name.
+     */
     val targets: List<String> get() = emptyList()
 }
 

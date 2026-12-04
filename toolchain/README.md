@@ -104,7 +104,7 @@ plugins:
 | `buildConfig.className` | `KiteBuildConfig` | The name of the generated object. |
 | `buildConfig.fields` | `{}` | Extra `String` constants, by name. |
 | `ios.xcodeProject` | unset | The `.xcodeproj` folder, relative to the module folder. |
-| `ios.targets` | `[]` | The application targets to update. Empty means every application target. |
+| `ios.targets` | `[]` | The application target to update, as a list with one name. Empty means the only application target. A project with several application targets needs the name. |
 | `android.checkSettings` | `false` | Whether `./kotlin check` compares the Android settings with this block. |
 
 The default build number is `1MMMmmmppr`: major, minor and patch, then the rebuild digit.

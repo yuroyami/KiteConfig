@@ -101,6 +101,31 @@ class XcodeSyncTest {
     }
 
     @Test
+    fun `several target names are refused because they would share one bundle id`() {
+        val root = project()
+        val before = root.pbxproj().readText()
+        val failure = assertFailsWith<IllegalArgumentException> { sync(root, targets = listOf("Fixture App", "Widget")) }
+        assertTrue("Name one application target" in failure.message.orEmpty(), failure.message)
+        assertEquals(before, root.pbxproj().readText())
+    }
+
+    @Test
+    fun `a duplicate or blank target name is refused`() {
+        val root = project()
+        assertFailsWith<IllegalArgumentException> { sync(root, targets = listOf("Fixture App", "Fixture App")) }
+        assertFailsWith<IllegalArgumentException> { sync(root, targets = listOf(" ")) }
+    }
+
+    @Test
+    fun `a message of the shared code names the module yaml setting`() {
+        val text = "pbxproj has multiple application targets (A, B); name one with ios { xcodeTargets(...) }"
+        assertEquals(
+            "pbxproj has multiple application targets (A, B); name one with plugins: kiteconfig: ios: targets",
+            text.inToolchainWords(),
+        )
+    }
+
+    @Test
     fun `no xcode project means nothing to do`() {
         val root = Files.createTempDirectory("kite-none")
         syncXcodeProject("4.1.1", 1, null, "com.acme.app", null, emptyList(), null, emptyList(), root.toString())
