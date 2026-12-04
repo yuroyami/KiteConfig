@@ -798,8 +798,11 @@ class AgpCompatibilityFunctionalTest {
                 }
             }
 
-            tasks.register('assertConfigApplication') {
-                doLast {
+            // The checks run when every project is configured, not in a task action. A task
+            // action that reads the project stops a build with the configuration cache.
+            tasks.register('assertConfigApplication')
+            gradle.projectsEvaluated {
+                project.with {
                     def androidExt = project.extensions.getByName('android')
                     def dc = androidExt.defaultConfig
                     assert androidExt.compileSdk == 35 : androidExt.compileSdk
@@ -838,8 +841,11 @@ class AgpCompatibilityFunctionalTest {
                 }
             }
 
-            tasks.register('assertGlobalAndroidValues') {
-                doLast {
+            // The checks run when every project is configured, not in a task action. A task
+            // action that reads the project stops a build with the configuration cache.
+            tasks.register('assertGlobalAndroidValues')
+            gradle.projectsEvaluated {
+                project.with {
                     def androidExt = project.extensions.getByName('android')
                     def dc = androidExt.defaultConfig
                     assert androidExt.compileSdk == 35 : androidExt.compileSdk
@@ -870,8 +876,11 @@ class AgpCompatibilityFunctionalTest {
                 }
             }
 
-            tasks.register('assertConfigLibrary') {
-                doLast {
+            // The checks run when every project is configured, not in a task action. A task
+            // action that reads the project stops a build with the configuration cache.
+            tasks.register('assertConfigLibrary')
+            gradle.projectsEvaluated {
+                project.with {
                     def androidExt = project.extensions.getByName('android')
                     def dc = androidExt.defaultConfig
                     assert androidExt.compileSdk == 35 : androidExt.compileSdk
@@ -896,12 +905,27 @@ class AgpCompatibilityFunctionalTest {
             write("local.properties", "sdk.dir=${sdkDir.replace("\\", "\\\\")}")
         }
 
-        return GradleRunner.create()
+        fun build() = GradleRunner.create()
             .withProjectDir(projectDir)
             .withGradleVersion(gradleVersion)
-            .withArguments("--stacktrace", "verifyConfigAndroidMatrix")
+            .withArguments(
+                "--stacktrace",
+                "--configuration-cache",
+                "--configuration-cache-problems=fail",
+                "verifyConfigAndroidMatrix",
+            )
             .build()
+
+        // The first run configures the Android application plugin and stores the entry.
+        // The second run must reuse it, so the wiring holds nothing that the cache refuses.
+        val first = build()
+        assertTrue(first.output.contains("Configuration cache entry stored."), first.output)
+        val second = build()
+        assertTrue(second.output.contains("Reusing configuration cache."), second.output)
+        assertTrue(second.output.contains("AGP_MATRIX_OK $agpVersion"), second.output)
+        return first
     }
+
 
     private fun writeKgpBuildConfigFixture(kgpVersion: String = "2.4.0") {
         publishPluginFixture()
