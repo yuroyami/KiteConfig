@@ -232,28 +232,16 @@ jobs:
             build/reports/cyclonedx/bom.xml
           if-no-files-found: error
 
-      - name: Create GitHub release
+      # A tag push creates the release here. A release that the owner published first
+      # exists already, and then the files are uploaded to it.
+      - name: Create or complete the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          # A hand-written notes file wins when one exists for this tag; otherwise
-          # fall back to generated notes so an unprepared tag still releases.
-          NOTES=".github/release-notes/${GITHUB_REF_NAME}.md"
-          if [ -f "$NOTES" ]; then
-            NOTES_ARGS=(--notes-file "$NOTES")
-            echo "Using hand-written notes: $NOTES"
-          else
-            NOTES_ARGS=(--generate-notes)
-            echo "No notes file for $GITHUB_REF_NAME; generating notes."
-          fi
-          gh release create "$GITHUB_REF_NAME" \
-            --title "KiteConfig $KITE_CONFIG_VERSION" \
+          .github/scripts/publish-github-release.sh "$GITHUB_REF_NAME" "KiteConfig $KITE_CONFIG_VERSION" \
             build/libs/*.jar \
             build/libs/*.asc \
             build/artifact-checksums.sha256 \
             build/reports/cyclonedx/bom.json \
-            build/reports/cyclonedx/bom.xml \
-            --verify-tag \
-            --latest \
-            "${NOTES_ARGS[@]}"
+            build/reports/cyclonedx/bom.xml

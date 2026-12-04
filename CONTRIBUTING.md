@@ -70,6 +70,34 @@ Add tests for malformed input, ambiguous input, races and rollback. Also test
 idempotence: running the task twice must give the same result. Do not test only
 the case where everything works.
 
+## Releases
+
+Only the owner releases. The publish workflow (`.github/workflows/publish.yml`)
+starts when a tag `v<version>` reaches GitHub. Two ways create that tag, and both
+work.
+
+Before either way, on `main`:
+
+1. Rename `## Unreleased` in `CHANGELOG.md` to `## <version>`. The workflow stops
+   without this heading.
+2. Change the version in the setup snippets of `README.md`, `docs/index.md` and
+   `toolchain/README.md`.
+3. Push, and wait for a green CI run of that commit.
+
+Then start the release in one of these ways:
+
+- **Publish a GitHub release.** Create the release `v<version>` on the GitHub
+  release page, with its notes, and publish it. GitHub creates the tag. The
+  workflow uploads the jars, the signatures, the checksums and the SBOMs to that
+  release and keeps your notes.
+- **Push the tag.** Run `git tag v<version>` and `git push origin v<version>`.
+  The workflow creates the release. It takes the notes from
+  `.github/release-notes/v<version>.md` when that file exists.
+
+A release that you publish on GitHub is the latest release at once.
+`toolchain/install-kiteconfig.sh` installs the latest release, so it cannot
+install the new version until the Plugin Portal step ends.
+
 ## Pull requests
 
 Keep commits reviewable, and explain the outcome for the developer using the
