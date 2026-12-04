@@ -273,3 +273,36 @@ jobs:
             build/artifact-checksums.sha256 \
             build/reports/cyclonedx/bom.json \
             build/reports/cyclonedx/bom.xml
+
+  # The plugin module for the Kotlin Toolchain ships in the tag archive and gets its jar
+  # from the Plugin Portal. This job installs the new release the way a user does and runs
+  # the tests of a small project. The release is already public when it runs, so a failure
+  # here means: fix the cause and release a patch version.
+  verify-install:
+    needs: [stage, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      KITE_CONFIG_VERSION: ${{ needs.stage.outputs.version }}
+      KOTLIN_CLI_NO_WELCOME_BANNER: '1'
+    steps:
+      - name: Check out the tagged revision
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Install the released plugin module and test it
+        shell: bash
+        run: |
+          install="$GITHUB_WORKSPACE/toolchain/install-kiteconfig.sh"
+          cp -R toolchain/install-test "$RUNNER_TEMP/install-test"
+          cp toolchain/kotlin "$RUNNER_TEMP/install-test/"
+          cd "$RUNNER_TEMP/install-test"
+          # The Plugin Portal can need some minutes before it serves a new jar.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if "$install" "$KITE_CONFIG_VERSION" && ./kotlin test; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed. Waiting two minutes for the Plugin Portal."
+            sleep 120
+          done
+          echo "The installed plugin module of KiteConfig $KITE_CONFIG_VERSION does not pass its tests." >&2
+          exit 1

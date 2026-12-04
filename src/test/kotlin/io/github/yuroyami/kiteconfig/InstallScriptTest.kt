@@ -24,8 +24,8 @@ class InstallScriptTest {
 
     private data class Run(val exitCode: Int, val output: String)
 
-    private fun install(): Run {
-        val process = ProcessBuilder("bash", script.path, "9.9.9")
+    private fun install(version: String = "9.9.9"): Run {
+        val process = ProcessBuilder("bash", script.path, version)
             .directory(project)
             .redirectErrorStream(true)
             .apply { environment()["KITECONFIG_PLUGIN_DIR"] = pluginModule.path }
@@ -114,5 +114,31 @@ class InstallScriptTest {
 
         assertEquals(0, result.exitCode, result.output)
         assertFalse(result.output.contains("Add the module to project.yaml"), result.output)
+    }
+
+    @Test
+    fun `a checkout install with the dev version keeps the jar of the local Maven repository`() {
+        projectYaml()
+        wrapper(File(pluginModule, "minimum-toolchain.txt").readText().trim())
+
+        val result = install("0.0.0-dev")
+
+        assertEquals(0, result.exitCode, result.output)
+        val text = installed.readText()
+        assertTrue(text.startsWith("# Installed by install-kiteconfig.sh"), text)
+        assertTrue(text.contains("\n  - mavenLocal\n"), text)
+        assertTrue(text.contains("\n  - io.github.yuroyami:kiteconfig:0.0.0-dev\n"), text)
+        assertFalse(text.contains("plugins.gradle.org"), text)
+    }
+
+    @Test
+    fun `both workflows run the tests of an installed plugin module`() {
+        val ci = File(".github/workflows/ci.yml").readText()
+        assertTrue(ci.contains("\"${'$'}install\" 0.0.0-dev && ./kotlin test"), "CI must test the installed module of the checkout")
+
+        val publish = File(".github/workflows/publish.yml").readText()
+        val portal = publish.indexOf("./gradlew publishPlugins")
+        val installed = publish.indexOf("\"${'$'}install\" \"${'$'}KITE_CONFIG_VERSION\" && ./kotlin test")
+        assertTrue(portal in 0 until installed, "the publish workflow must test the installed release after the Plugin Portal step")
     }
 }

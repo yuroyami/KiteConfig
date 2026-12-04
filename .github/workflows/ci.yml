@@ -181,8 +181,7 @@ jobs:
 
       # Users install the plugin with install-kiteconfig.sh. Run it the same way in a new
       # project outside the checkout, against the latest release and the published jar.
-      # Then run it on this checkout's plugin module, which the next release ships.
-      - name: Install the plugin with the install script and test it
+      - name: Install the latest release with the install script and test it
         env:
           KOTLIN_CLI_NO_WELCOME_BANNER: '1'
         run: |
@@ -190,10 +189,24 @@ jobs:
           cp -R toolchain/install-test "$RUNNER_TEMP/install-test"
           cp toolchain/kotlin "$RUNNER_TEMP/install-test/"
           (cd "$RUNNER_TEMP/install-test" && "$install" && ./kotlin test)
+
+      # The next release ships the plugin module of this checkout. Install that module the
+      # same way, with the jar that stage-local-jar.sh built, and run the same test. Then
+      # check that an install with a release version points at the Plugin Portal.
+      - name: Install the plugin module of this checkout and test it
+        env:
+          KOTLIN_CLI_NO_WELCOME_BANNER: '1'
+          KITECONFIG_PLUGIN_DIR: ${{ github.workspace }}/toolchain/kiteconfig
+        run: |
+          install="$GITHUB_WORKSPACE/toolchain/install-kiteconfig.sh"
+          cp -R toolchain/install-test "$RUNNER_TEMP/install-checkout"
+          cp toolchain/kotlin "$RUNNER_TEMP/install-checkout/"
+          (cd "$RUNNER_TEMP/install-checkout" && "$install" 0.0.0-dev && ./kotlin test)
           mkdir "$RUNNER_TEMP/install-probe"
           cd "$RUNNER_TEMP/install-probe"
           touch project.yaml
-          KITECONFIG_PLUGIN_DIR="$GITHUB_WORKSPACE/toolchain/kiteconfig" "$install" 0.0.1
+          "$install" 0.0.1
+          grep -qxF '  - io.github.yuroyami:kiteconfig:0.0.1' kiteconfig/module.yaml
 
       - name: The Toolchain build must not mutate tracked source
         shell: bash

@@ -8,7 +8,9 @@
 #   install-kiteconfig.sh 3.0.0      one release
 #
 # KITECONFIG_PLUGIN_DIR=<folder> installs that plugin module folder instead of downloading
-# the release. CI uses it to check the plugin module of a checkout.
+# the release. CI uses it to check the plugin module of a checkout. With the version
+# 0.0.0-dev, the installed module keeps the jar of the local Maven repository, so CI can
+# run the module of a checkout before a release exists.
 set -euo pipefail
 
 repo="https://github.com/yuroyami/KiteConfig"
@@ -68,13 +70,18 @@ if [ -f "$module/minimum-toolchain.txt" ]; then
 fi
 
 # The repository copy builds against a local dev jar. Point it at the released jar.
-awk -v version="$version" '
+local_jar=0
+if [ -n "${KITECONFIG_PLUGIN_DIR:-}" ] && [ "$version" = "0.0.0-dev" ]; then
+  local_jar=1
+fi
+awk -v version="$version" -v local_jar="$local_jar" '
   BEGIN {
     print "# Installed by install-kiteconfig.sh from KiteConfig " version "."
     print "# Run the script again to update this folder. Do not edit the files in it."
     print ""
   }
   /^# / { next }
+  local_jar == 1 { print; next }
   $0 == "  - mavenLocal" {
     print "  - id: gradlePluginPortal"
     print "    url: https://plugins.gradle.org/m2"
@@ -87,7 +94,10 @@ awk -v version="$version" '
   { print }
 ' "$module/module.yaml" > "$tmp/module.yaml"
 
-if grep -qE "mavenLocal|0\.0\.0-dev" "$tmp/module.yaml" ||
+if [ "$local_jar" = 1 ]; then
+  grep -qxF "  - mavenLocal" "$tmp/module.yaml" && grep -qxF "  - io.github.yuroyami:kiteconfig:0.0.0-dev" "$tmp/module.yaml" ||
+    fail "The plugin module has a module.yaml that this script does not know. Nothing was changed."
+elif grep -qE "mavenLocal|0\.0\.0-dev" "$tmp/module.yaml" ||
   ! grep -qxF "  - io.github.yuroyami:kiteconfig:$version" "$tmp/module.yaml" ||
   ! grep -qxF "    url: https://plugins.gradle.org/m2" "$tmp/module.yaml"; then
   fail "The plugin module of KiteConfig $version has a module.yaml that this script does not know. Nothing was changed."
