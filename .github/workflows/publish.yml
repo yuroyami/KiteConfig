@@ -80,38 +80,11 @@ jobs:
             | tee build/reports/release-configuration-cache-reuse.log
           grep -F 'Configuration cache entry reused.' build/reports/release-configuration-cache-reuse.log
           test -z "$(git status --porcelain --untracked-files=all)"
-          unzip -l "build/libs/kiteconfig-$KITE_CONFIG_VERSION.jar" | grep 'META-INF/LICENSE'
-          unzip -l "build/libs/kiteconfig-$KITE_CONFIG_VERSION.jar" | grep -F 'io/github/yuroyami/kiteconfig/core/KiteConfigException.class'
-          unzip -l "build/libs/kiteconfig-$KITE_CONFIG_VERSION-javadoc.jar" | grep -E '\.html$'
-          test -s build/reports/cyclonedx/bom.json
-          test -s build/reports/cyclonedx/bom.xml
-          jq -e --arg version "$KITE_CONFIG_VERSION" \
-            '.bomFormat == "CycloneDX" and .specVersion == "1.6" and .metadata.component.version == $version and ((.components // []) | length == 0)' \
-            build/reports/cyclonedx/bom.json >/dev/null
 
-      - name: Stage the unsigned Maven candidate
+      # CI runs the same script on main as a dry run (.github/scripts/release-dry-run.sh).
+      - name: Check the release files and stage the unsigned Maven candidate
         shell: bash
-        run: |
-          ./gradlew stageUnsignedReleaseCandidate \
-            -PkiteConfig.version="$KITE_CONFIG_VERSION" \
-            -PkiteConfig.releaseTag="$GITHUB_REF_NAME" \
-            --no-configuration-cache --no-daemon --stacktrace
-          test -z "$(find build/unsigned-release-candidate -type f -name '*.asc' -print -quit)"
-          test "$(find build/unsigned-release-candidate -type f \
-            \( -name '*.jar' -o -name '*.pom' -o -name '*.module' \) | wc -l)" -eq 6
-          MAIN_POM="build/unsigned-release-candidate/io/github/yuroyami/kiteconfig/$KITE_CONFIG_VERSION/kiteconfig-$KITE_CONFIG_VERSION.pom"
-          grep -F '<name>The Apache License, Version 2.0</name>' "$MAIN_POM" >/dev/null
-          grep -F "<tag>v$KITE_CONFIG_VERSION</tag>" "$MAIN_POM" >/dev/null
-          # The core classes ship inside the plugin jar, so no published file may name the core.
-          MAIN_MODULE="${MAIN_POM%.pom}.module"
-          if grep -F 'kiteconfig-core' "$MAIN_POM" "$MAIN_MODULE"; then
-            echo 'The published metadata names kiteconfig-core.' >&2
-            exit 1
-          fi
-          (cd build/unsigned-release-candidate && \
-            find . -type f \( -name '*.jar' -o -name '*.pom' -o -name '*.module' \) -print0 \
-              | sort -z \
-              | xargs -0 shasum -a 256) > build/unsigned-publication-checksums.sha256
+        run: .github/scripts/stage-release-candidate.sh "$KITE_CONFIG_VERSION"
 
       - name: Upload immutable release candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

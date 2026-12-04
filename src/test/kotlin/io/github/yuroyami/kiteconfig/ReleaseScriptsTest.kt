@@ -217,4 +217,19 @@ class ReleaseScriptsTest {
         val build = workflow.indexOf("./gradlew")
         assertTrue(check in 0 until build, "the CI check must be the first step that runs a command")
     }
+
+    @Test
+    fun `CI runs the release-only build steps as a dry run with the script of the publish workflow`() {
+        val ci = File(".github/workflows/ci.yml").readText()
+        val publish = File(".github/workflows/publish.yml").readText()
+        val dryRun = File(scripts, "release-dry-run.sh").readText()
+
+        assertTrue(ci.contains("run: .github/scripts/release-dry-run.sh"), "CI must run the dry run")
+        assertTrue(publish.contains(".github/scripts/stage-release-candidate.sh \"${'$'}KITE_CONFIG_VERSION\""), publish)
+        assertTrue(dryRun.contains("stage-release-candidate.sh"), "the dry run must use the script of the publish workflow")
+        for (task in listOf("verifyReleaseMetadata", "cyclonedxBom")) {
+            assertTrue(dryRun.contains(task), "the dry run must run ${'$'}task")
+        }
+        assertTrue(File(scripts, "stage-release-candidate.sh").readText().contains("stageUnsignedReleaseCandidate"))
+    }
 }

@@ -115,6 +115,13 @@ jobs:
           ./gradlew agpCompatibilityTest \
             --configuration-cache --configuration-cache-problems=fail --stacktrace
 
+      # The SBOM, the release check and the staging of the Maven candidate ran only in the
+      # publish workflow. This step runs them on each commit. It uploads nothing.
+      - name: Dry run of the release-only build steps
+        if: matrix.os == 'ubuntu-24.04' && matrix.java == 21 && !matrix.kotlin
+        shell: bash
+        run: .github/scripts/release-dry-run.sh
+
       - name: Ordinary build must not mutate tracked source
         shell: bash
         run: |

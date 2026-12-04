@@ -94,8 +94,22 @@ Then start the release in one of these ways:
   The workflow creates the release. It takes the notes from
   `.github/release-notes/v<version>.md` when that file exists.
 
+The workflow first reads the CI run of the tagged commit. It stops when that run
+failed, still runs, or does not exist. So do not add `[skip ci]` to the release
+commit.
+
 The workflow publishes to GitHub Packages first and to the Gradle Plugin Portal
 after that. A version on the Plugin Portal cannot be removed.
+
+The last job installs the new release with `toolchain/install-kiteconfig.sh` in a
+small Kotlin Toolchain project and runs its tests. The release is already public
+at that point. When this job fails, fix the cause and release a patch version.
+
+CI runs the release-only build steps on each commit of `main` as a dry run
+(`.github/scripts/release-dry-run.sh`): the SBOM, the release check and the
+staging of the Maven files. It uploads nothing. Run the same script on your
+machine after you change a dependency, because the SBOM task resolves files that
+`gradle/verification-metadata.xml` must list.
 
 When a run fails, fix the cause and run the failed jobs again. Each publish step
 skips when its result already exists, so a second run finishes the release. Do
