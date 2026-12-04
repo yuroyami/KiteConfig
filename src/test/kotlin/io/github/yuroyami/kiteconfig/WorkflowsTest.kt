@@ -19,4 +19,20 @@ class WorkflowsTest {
         assertTrue(triggers.contains("workflow_dispatch:"), "a manual run must stay possible")
         assertTrue(docs.contains("ref: ${'$'}{{ steps.revision.outputs.ref }}"), "the checkout must use the chosen revision")
     }
+
+    @Test
+    fun `each workflow pins its actions by commit and names its runner image`() {
+        val pinned = Regex("""uses:\s+[\w.-]+/[\w./-]+@[0-9a-f]{40}\s+#\s+v\S+""")
+        for (workflow in workflows) {
+            for (line in workflow.readLines()) {
+                val text = line.trim().removePrefix("- ")
+                if (text.startsWith("uses:")) {
+                    assertTrue(pinned.matches(text), "${'$'}{workflow.name} has an action that is not pinned by commit: ${'$'}text")
+                }
+                if (text.startsWith("runs-on:")) {
+                    assertFalse(text.contains("-latest"), "${'$'}{workflow.name} uses a floating runner image: ${'$'}text")
+                }
+            }
+        }
+    }
 }
