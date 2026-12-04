@@ -27,6 +27,8 @@ internal abstract class KiteConfigDiagnosticTaskBase : DefaultTask() {
         outputs.upToDateWhen { false }
         iosTargetNames.convention(emptyList())
         plistConflictPolicy.convention(PlistConflictPolicy.FAIL)
+        infoPlistExplicit.convention(true)
+        pbxprojExplicit.convention(true)
         androidEmitMonochrome.convention(false)
         androidManifestPaths.convention(emptyList())
         androidResPaths.convention(emptyList())
@@ -75,6 +77,8 @@ internal abstract class KiteConfigDiagnosticTaskBase : DefaultTask() {
     @get:Internal abstract val manifestFile: RegularFileProperty
     @get:Internal abstract val androidManifestPaths: ListProperty<String>
     @get:Internal abstract val infoPlistFile: RegularFileProperty
+    @get:Internal abstract val infoPlistExplicit: Property<Boolean>
+    @get:Internal abstract val pbxprojExplicit: Property<Boolean>
     @get:Internal abstract val pbxprojFile: RegularFileProperty
     @get:Internal abstract val appiconsetDir: DirectoryProperty
     @get:Internal abstract val androidResDir: DirectoryProperty
@@ -181,6 +185,8 @@ internal abstract class KiteConfigDiagnosticTaskBase : DefaultTask() {
                 androidManifestPaths.getOrElse(emptyList()).map { java.io.File(it) }
             },
             infoPlistFile = resolve<java.io.File?>("KTCNFG911", "infoPlistFile", null) { infoPlistFile.asFile.orNull },
+            infoPlistExplicit = infoPlistExplicit.getOrElse(true),
+            pbxprojExplicit = pbxprojExplicit.getOrElse(true),
             pbxprojFile = resolve<java.io.File?>("KTCNFG912", "pbxprojFile", null) { pbxprojFile.asFile.orNull },
             appiconsetDir = resolve<java.io.File?>("KTCNFG913", "appiconsetDir", null) { appiconsetDir.asFile.orNull },
             androidResDir = resolve<java.io.File?>("KTCNFG914", "androidResDir", null) { androidResDir.asFile.orNull },

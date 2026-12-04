@@ -223,6 +223,42 @@ class KiteConfigDiagnosticsTest {
     }
 
     @Test
+    fun `a missing Info plist at the default path is skipped, as kiteApply skips it`() {
+        val finding = KiteConfigDiagnosticEngine.evaluate(
+            quietContext(syncIos = true, sanitizeIosProject = true, infoPlistFile = tempDir.resolve("Info.plist"))
+                .copy(infoPlistExplicit = false),
+        ).single { it.id == "KTCNFG010" }
+
+        assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, finding.severity, finding.detail)
+        assertTrue(finding.detail.contains("No source Info.plist"), finding.detail)
+    }
+
+    @Test
+    fun `a missing Xcode project at the default path is skipped, as kiteApply skips it`() {
+        val missing = tempDir.resolve("project.pbxproj")
+        val default = KiteConfigDiagnosticEngine.evaluate(
+            quietContext(syncIos = true, pbxprojFile = missing).copy(pbxprojExplicit = false),
+        ).single { it.id == "KTCNFG020" }
+        val named = KiteConfigDiagnosticEngine.evaluate(
+            quietContext(syncIos = true, pbxprojFile = missing).copy(pbxprojExplicit = true),
+        ).single { it.id == "KTCNFG020" }
+
+        assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, default.severity, default.detail)
+        assertEquals(KiteConfigDiagnosticSeverity.ERROR, named.severity, named.detail)
+    }
+
+    @Test
+    fun `a missing Info plist that the build script names is an error`() {
+        val finding = KiteConfigDiagnosticEngine.evaluate(
+            quietContext(syncIos = true, sanitizeIosProject = true, infoPlistFile = tempDir.resolve("Info.plist"))
+                .copy(infoPlistExplicit = true),
+        ).single { it.id == "KTCNFG010" }
+
+        assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity, finding.detail)
+        assertTrue(finding.detail.contains("does not exist"), finding.detail)
+    }
+
+    @Test
     fun `plist diagnostic verifies configured boolean flags`() {
         val plist = tempDir.resolve("Info.plist").apply {
             writeText(

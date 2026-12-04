@@ -87,6 +87,10 @@ internal data class KiteConfigDiagnosticContext(
     val manifestFile: File? = null,
     val androidManifestFiles: List<File> = emptyList(),
     val infoPlistFile: File? = null,
+    /** True when the build script sets ios { infoPlist { path } }. A missing default file is no error. */
+    val infoPlistExplicit: Boolean = true,
+    /** True when the build script sets ios { pbxproj }. A missing default file is no error. */
+    val pbxprojExplicit: Boolean = true,
     val pbxprojFile: File? = null,
     val appiconsetDir: File? = null,
     val androidResDir: File? = null,
@@ -1034,6 +1038,19 @@ internal object KiteConfigDiagnosticEngine {
         val plist = context.infoPlistFile
         if (plist == null) return
         val plistExists = safeExists(context, plist, "KTCNFG010", "iOS Info.plist") ?: return
+        if (!plistExists && !context.infoPlistExplicit) {
+            // A project that generates its plist has no source file. kiteApply skips it too.
+            add(
+                diagnostic(
+                    "KTCNFG010",
+                    KiteConfigDiagnosticSeverity.SKIPPED,
+                    "iOS Info.plist",
+                    "No source Info.plist at the default path ${context.shortPath(plist)}, so no plist key is checked.",
+                    location = plist.path,
+                ),
+            )
+            return
+        }
         if (!plistExists) {
             add(
                 diagnostic(
@@ -1182,7 +1199,17 @@ internal object KiteConfigDiagnosticEngine {
         val pbxproj = context.pbxprojFile
         if (pbxproj != null && validIosTargetNames(context.iosTargetNames)) {
             val pbxprojExists = safeExists(context, pbxproj, "KTCNFG020", "iOS pbxproj")
-            if (pbxprojExists == false) {
+            if (pbxprojExists == false && !context.pbxprojExplicit) {
+                // A project without an Xcode tree has no settings to check. kiteApply skips it too.
+                add(
+                    diagnostic(
+                        "KTCNFG020",
+                        KiteConfigDiagnosticSeverity.SKIPPED,
+                        "iOS pbxproj",
+                        "No Xcode project at the default path ${context.shortPath(pbxproj)}, so no build setting is checked.",
+                    ),
+                )
+            } else if (pbxprojExists == false) {
                 add(
                     diagnostic(
                         "KTCNFG020",

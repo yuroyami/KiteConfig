@@ -55,4 +55,17 @@ class ApplyWithoutInfoPlistTest {
         assertTrue(result.output.contains("points at a file that does not exist"), result.output)
         assertFalse(result.output.contains("disable ios { infoPlist }"), result.output)
     }
+
+    @Test
+    fun `kiteCheck agrees with kiteApply on a project without iOS files`() {
+        writeProject()
+
+        // kiteApply passes in this project, so kiteCheck must pass too.
+        runner("kiteCheck").build()
+        val report = projectDir.resolve("build/reports/kiteconfig/diagnostics.json").readText()
+        val finding = Regex("""\{[^{}]*"KTCNFG010"[^{}]*\}""").find(report)?.value.orEmpty()
+
+        assertTrue(finding.contains("No source Info.plist"), report)
+        assertFalse(finding.contains("ERROR", ignoreCase = false), finding)
+    }
 }
