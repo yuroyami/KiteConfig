@@ -61,4 +61,15 @@ class LocalesScopeTest {
         assertTrue(e.localesFlowsTo(KitePlatform.ANDROID).get())
         assertEquals(listOf("en"), e.effectiveLocalesFor(KitePlatform.IOS).get())
     }
+
+    /** The root switch was never read (#53). */
+    @Test
+    fun `the root switch turns the locales off unless a platform turns them on`() {
+        val e = ext()
+        e.locales { enabled.set(false) }
+        e.ios.locales { enabled.set(true) }
+
+        assertFalse(e.localesFlowsTo(KitePlatform.ANDROID).get())
+        assertTrue(e.localesFlowsTo(KitePlatform.IOS).get())
+    }
 }

@@ -294,6 +294,13 @@ class AgpCompatibilityFunctionalTest {
         val result = runMatrixFixture(
             agpVersion = "9.5.3",
             gradleVersion = "9.9.3",
+            // AGP 9 built-in Kotlin applies no Kotlin plugin id. The toolchain used to reach
+            // only modules with one (#54).
+            rootJvm = "jvm {\n    target = 17\n    toolchain = 21\n}",
+            appExtraAssertion = """
+                assert project.plugins.any { it.class.name.startsWith('org.jetbrains.kotlin.gradle.plugin.KotlinBaseApiPlugin') }
+                assert project.extensions.getByType(JavaPluginExtension).toolchain.languageVersion.get().asInt() == 21
+            """.trimIndent(),
             localeSeed = "androidResources.localeFilters.add('fr')",
             localeAssertion = """
                 assert androidExt.androidResources.localeFilters.contains('en') : androidExt.androidResources.localeFilters
@@ -472,6 +479,93 @@ class AgpCompatibilityFunctionalTest {
     @Test
     fun `AGP 9_5_3 and KGP 2_5_0 configure a KMP-native Android library with cache reuse`() {
         assertKmpNativeAndroidLibrary(kgpVersion = "2.5.0")
+    }
+
+    /** A shared module built its desktop code at the Android JVM level (#55). */
+    @Test
+    fun `a shared KMP module builds each target at its own platform level`() {
+        publishPluginFixture()
+        write(
+            "settings.gradle",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri(file('plugin-repository')) }
+                    google()
+                    mavenCentral()
+                    gradlePluginPortal()
+                }
+            }
+            dependencyResolutionManagement {
+                repositories {
+                    google()
+                    mavenCentral()
+                }
+            }
+            rootProject.name = 'shared-jvm-levels-fixture'
+            include ':shared'
+            """.trimIndent(),
+        )
+        write(
+            "build.gradle",
+            """
+            plugins {
+                id 'org.jetbrains.kotlin.multiplatform' version '2.5.0' apply false
+                id 'com.android.kotlin.multiplatform.library' version '9.5.3' apply false
+                id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
+            }
+
+            kiteConfig {
+                appName = 'Shared Levels'
+                version = '1.0.0'
+                appId = 'dev.matrix.levels'
+                android {
+                    compileSdk = 35
+                    minSdk = 24
+                    jvm { target = 21 }
+                }
+                desktop { jvm { target = 17 } }
+            }
+            """.trimIndent(),
+        )
+        write(
+            "shared/build.gradle",
+            """
+            plugins {
+                id 'org.jetbrains.kotlin.multiplatform'
+                id 'com.android.kotlin.multiplatform.library'
+            }
+
+            kotlin {
+                android {
+                    namespace = 'fixture.levels'
+                }
+                jvm('desktop')
+            }
+
+            gradle.projectsEvaluated {
+                def compiles = project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).toList()
+                def desktop = compiles.findAll { it.name.toLowerCase().contains('desktop') }
+                def android = compiles.findAll { it.name.toLowerCase().contains('android') }
+                assert !desktop.isEmpty() && !android.isEmpty() : compiles*.name
+                desktop.each { assert it.compilerOptions.jvmTarget.get().target == '17' : it.name + ' ' + it.compilerOptions.jvmTarget.get() }
+                android.each { assert it.compilerOptions.jvmTarget.get().target == '21' : it.name + ' ' + it.compilerOptions.jvmTarget.get() }
+                println 'SHARED_LEVELS_OK'
+            }
+            """.trimIndent(),
+        )
+        write("shared/src/androidMain/AndroidManifest.xml", "<manifest/>")
+        System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }?.let { sdkDir ->
+            write("local.properties", "sdk.dir=${sdkDir.replace("\\", "\\\\")}")
+        }
+
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withGradleVersion("9.9.3")
+            .withArguments("--stacktrace", "help")
+            .build()
+
+        assertTrue(result.output.contains("SHARED_LEVELS_OK"), result.output)
     }
 
     private fun assertKmpNativeAndroidLibrary(kgpVersion: String) {
@@ -829,6 +923,8 @@ class AgpCompatibilityFunctionalTest {
         androidBlockExtra: String = "",
         rootLocales: String = "['en', 'pt-BR']",
         androidLocalesExtra: String = "",
+        rootJvm: String = "jvm { target = 17 }",
+        appExtraAssertion: String = "",
     ): BuildResult {
         publishPluginFixture()
         write(
@@ -868,7 +964,7 @@ class AgpCompatibilityFunctionalTest {
                 locales {
                     tags = $rootLocales
                 }
-                jvm { target = 17 }
+                $rootJvm
                 modules {
                     androidApps(':app')
                 }
@@ -932,6 +1028,7 @@ class AgpCompatibilityFunctionalTest {
                     assert androidExt.compileOptions.sourceCompatibility == JavaVersion.VERSION_17
                     assert androidExt.compileOptions.targetCompatibility == JavaVersion.VERSION_17
                     ${localeAssertion.prependIndent("                    ").trimStart()}
+                    ${appExtraAssertion.prependIndent("                    ").trimStart()}
                 }
             }
             """.trimIndent(),

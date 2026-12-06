@@ -123,10 +123,9 @@ import org.gradle.api.provider.Provider
  *
  * | You can inject | Works in | Meaning |
  * |---|---|---|
- * | `skip(p...)` / `only(p...)` | root, `version`, `locales`, `logo`, `splash` | flow control, at root = platform master |
+ * | `skip(p...)` / `only(p...)` | root | which platforms get the shared values |
  * | `appName` / `appId` | `android`, `ios`, `desktop` | that platform's own value |
  * | `appId { suffix }` | `android`, `ios`, `desktop` | appended to the shared `appId` |
- * | `android { }` / `ios { }` / `desktop { }` corner | `version`, `logo` | platform detail scope |
  * | `version` / `version { }` | `android`, `ios`, `desktop` | that platform's version and numbering |
  * | `rebuild`, `buildNumber`, `publishedBuildNumber` | `version` in a platform block | counter, exact number, guard floor |
  * | `dark { }` | `splash` | dark-mode variant |
@@ -434,9 +433,16 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal fun effectiveLogoOverlayFor(p: KitePlatform): Provider<org.gradle.api.file.RegularFile> =
         platformExtension(p).logoDetails.overlay.orElse(logo.overlay)
 
-    /** The topic is on for [p] once art exists, unless that platform turned it off. */
+    /**
+     * The topic is on for [p] once art exists. The platform switch wins, then the root
+     * switch. The root switch can only turn the topic off: without art there is nothing to install.
+     */
     internal fun logoFlowsTo(p: KitePlatform): Provider<Boolean> =
-        gated(p) { platformExtension(p).logoDetails.enabled.orElse(logoDeclaredFor(p)) }
+        gated(p) {
+            platformExtension(p).logoDetails.enabled.orElse(
+                logoDeclaredFor(p).zip(logo.enabled.orElse(true)) { declared, on -> declared && on },
+            )
+        }
 
     /** [p] has art: its own foreground, or the shared one. */
     private fun logoDeclaredFor(p: KitePlatform): Provider<Boolean> =
@@ -748,6 +754,21 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal val effectiveJvmToolchain: Provider<Int>
         get() = jvmScope.toolchain
 
+    /** Every `jvm { }` value with the place it was written, for validation and the guards. */
+    internal val declaredJvmValues: List<Pair<String, Provider<Int>>>
+        get() = listOf(
+            "jvm { target }" to jvmScope.target,
+            "jvm { toolchain }" to jvmScope.toolchain,
+            "android { jvm { target } }" to android.jvmDetails.target,
+            "android { jvm { toolchain } }" to android.jvmDetails.toolchain,
+            "desktop { jvm { target } }" to desktop.jvmDetails.target,
+            "desktop { jvm { toolchain } }" to desktop.jvmDetails.toolchain,
+        )
+
+    /** True when any `jvm { }` value is set, at the root or in a platform block. */
+    internal val anyJvmValueDeclared: Boolean
+        get() = declaredJvmValues.any { it.second.isPresent }
+
     /** The locales topic: the tag list every platform starts from. */
     public fun locales(action: Action<in KiteLocalesScope>): Unit = action.execute(localesScope)
 
@@ -755,7 +776,7 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         get() = nested()
 
     internal fun localesFlowsTo(p: KitePlatform): Provider<Boolean> =
-        gated(p) { platformExtension(p).localesDetails.enabled.orElse(true) }
+        gated(p) { platformExtension(p).localesDetails.enabled.orElse(localesScope.enabled).orElse(true) }
 
     /** The tags [p] ships: its own list if it declared one, otherwise the shared list. */
     internal fun effectiveLocalesFor(p: KitePlatform): Provider<List<String>> =

@@ -108,7 +108,8 @@ public final class io/github/yuroyami/kiteconfig/core/ConfigValidationKt {
 	public static final fun validateAppleBuildNumber (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateAppleBundleId (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateAppleMarketingVersion (Ljava/lang/String;)Ljava/lang/String;
-	public static final fun validateJavaVersion (I)I
+	public static final fun validateJavaVersion (ILjava/lang/String;)I
+	public static synthetic fun validateJavaVersion$default (ILjava/lang/String;ILjava/lang/Object;)I
 	public static final fun validateLogoSafeZoneRatio (D)D
 	public static final fun validateNdkVersion (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateOptInMarker (Ljava/lang/String;)Ljava/lang/String;

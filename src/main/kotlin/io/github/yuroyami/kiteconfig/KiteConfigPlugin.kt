@@ -390,6 +390,16 @@ public class KiteConfigPlugin : Plugin<Project> {
                     kmpProjectsWithoutSharedClassloader += consumerProject.path
                 }
             }
+            // Android modules get the toolchain here, whatever Kotlin plugin they use. AGP 9
+            // built-in Kotlin applies no Kotlin plugin id, and AGP reads the toolchain before
+            // afterEvaluate, so the value is a lazy convention set now.
+            ANDROID_APP_OR_LIBRARY_IDS.forEach { pluginId ->
+                plugins.withId(pluginId) {
+                    if (!isResilientDiagnosticInvocation(target)) {
+                        JavaToolchainWiring.apply(consumerProject, ext.effectiveJvmToolchainFor(KitePlatform.ANDROID))
+                    }
+                }
+            }
             listOf("org.jetbrains.kotlin.android", "org.jetbrains.kotlin.jvm").forEach { pluginId ->
                 plugins.withId(pluginId) {
                     detectedKotlinJvmProjects += consumerProject.path
@@ -592,7 +602,7 @@ public class KiteConfigPlugin : Plugin<Project> {
 
             val needsKgpIntegration = ext.effectiveNativeOptInsEnabled.get() ||
                 ext.effectiveIoWorkerEnabled.get() || ext.effectiveBuildConfigEnabled.get() ||
-                (ext.effectiveJvmTarget.isPresent &&
+                (ext.anyJvmValueDeclared &&
                     (detectedKmpProjects.isNotEmpty() || detectedKotlinJvmProjects.isNotEmpty()))
             doctorTask.configure { kgpRequired.set(needsKgpIntegration) }
             checkTask.configure { kgpRequired.set(needsKgpIntegration) }
@@ -617,7 +627,9 @@ public class KiteConfigPlugin : Plugin<Project> {
                         ext.android.targetSdk,
                         ext.android.ndk,
                     ).any { it.isPresent }) ||
-                    ext.effectiveJvmTarget.isPresent || ext.effectiveFilterAndroidResources.get()
+                    ext.effectiveJvmTargetFor(KitePlatform.ANDROID).isPresent ||
+                    ext.effectiveJvmToolchainFor(KitePlatform.ANDROID).isPresent ||
+                    ext.effectiveFilterAndroidResources.get()
                 )
             if (needsAndroidIntegration && androidProjectsWithoutSharedClassloader.isNotEmpty()) {
                 throw GradleException(
@@ -1175,6 +1187,8 @@ public class KiteConfigPlugin : Plugin<Project> {
         root.tasks.register<CleanupLegacyAppLogoArtifactsTask>("kiteInternalLegacyIconCleanup") {
             val runCondition = KiteOperationPlanner.enabled(ext, KiteOperation.ANDROID_LEGACY_ICONS)
             onlyIf { runCondition.get() }
+            // Both tasks take the Android logo ownership lock. A fixed order keeps each run the same.
+            mustRunAfter("kiteInternalAndroidLogo")
             projectRootDir.set(root.layout.projectDirectory)
             dryRun.set(ext.effectiveDryRun)
             outputSinkApproved.set(androidOutputApproved)
@@ -1350,17 +1364,37 @@ public class KiteConfigPlugin : Plugin<Project> {
 
     /** Applies the bytecode level and the toolchain that [project] gets. Only called with KGP loadable. */
     private fun applyJvmLevels(project: Project, ext: KiteConfigExtension) {
+        // Two plugin hooks can fire for one module, so the levels are applied once.
+        val extra = project.extensions.extraProperties
+        if (extra.has(JVM_LEVELS_APPLIED)) return
+        extra.set(JVM_LEVELS_APPLIED, true)
+
         val platform = jvmPlatformOf(project)
         val target = platform?.let(ext::effectiveJvmTargetFor) ?: ext.effectiveJvmTarget
-        val toolchain = platform?.let(ext::effectiveJvmToolchainFor) ?: ext.effectiveJvmToolchain
+        var toolchain = (platform?.let(ext::effectiveJvmToolchainFor) ?: ext.effectiveJvmToolchain).orNull
         target.orNull?.let { javaVersion ->
-            val targetVersion = org.gradle.api.JavaVersion
-                .toVersion(validateJavaVersion(javaVersion))
-                .toString()
-            KotlinJvmTargetWiring.apply(project, targetVersion)
+            KotlinJvmTargetWiring.apply(project, javaVersionString(validateJavaVersion(javaVersion)))
         }
-        toolchain.orNull?.let { KotlinJvmTargetWiring.applyToolchain(project, it) }
+        // A KMP module with an Android target and JVM targets: the JVM targets use the desktop level.
+        // The module has one Java toolchain, so it takes the newer one; a newer JDK builds older bytecode.
+        if (platform == KitePlatform.ANDROID &&
+            project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform") &&
+            KotlinJvmTargetWiring.hasJvmTargets(project)
+        ) {
+            ext.effectiveJvmTargetFor(KitePlatform.DESKTOP).orNull?.let { desktopVersion ->
+                KotlinJvmTargetWiring.applyToJvmTargets(project, javaVersionString(validateJavaVersion(desktopVersion)))
+            }
+            ext.effectiveJvmToolchainFor(KitePlatform.DESKTOP).orNull?.let { desktopToolchain ->
+                toolchain = maxOf(toolchain ?: desktopToolchain, desktopToolchain)
+            }
+        }
+        // An Android application or library got its toolchain when its plugin was applied.
+        if (ANDROID_APP_OR_LIBRARY_IDS.none(project.plugins::hasPlugin)) {
+            toolchain?.let { JavaToolchainWiring.apply(project, project.provider { it }) }
+        }
     }
+
+    private fun javaVersionString(level: Int): String = org.gradle.api.JavaVersion.toVersion(level).toString()
 
     private fun <T : Any> Project.resilientValue(compute: () -> T?): Provider<T> {
         @Suppress("UNCHECKED_CAST")
@@ -1658,7 +1692,9 @@ public class KiteConfigPlugin : Plugin<Project> {
                         )
                     }
                 }
-                ext.effectiveJvmTarget.orNull?.let(::validateJavaVersion)
+                ext.declaredJvmValues.forEach { (property, value) ->
+                    value.orNull?.let { validateJavaVersion(it, property) }
+                }
                 if (ext.effectiveNativeOptInsEnabled.get()) {
                     val interopProjects = ext.effectiveNativeOptInProjects.get()
                     ext.effectiveNativeOptInMarkers.get().forEach(::validateOptInMarker)
@@ -1914,6 +1950,8 @@ public class KiteConfigPlugin : Plugin<Project> {
 
     public companion object {
         private const val MIN_GRADLE = "8.5"
+        private val ANDROID_APP_OR_LIBRARY_IDS = listOf("com.android.application", "com.android.library")
+        private const val JVM_LEVELS_APPLIED = "io.github.yuroyami.kiteconfig.jvmLevelsApplied"
         private val ANDROID_PLUGIN_IDS = listOf(
             "com.android.application",
             "com.android.library",

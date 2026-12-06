@@ -6,6 +6,24 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ConfigValidationTest {
+    /** isDigit() accepted Arabic-Indic and Devanagari digits (#59). */
+    @Test
+    fun `an Apple build number accepts ASCII digits only`() {
+        assertTrue(isValidAppleBuildNumber("12"))
+        listOf("\u0661\u0662", "1.\u0662", "\u0967\u0968", "\uFF11").forEach { value ->
+            assertTrue(!isValidAppleBuildNumber(value), value)
+        }
+    }
+
+    /** The error named jvm { target } for every value (#57). */
+    @Test
+    fun `a bad Java level names the property that holds it`() {
+        val error = assertThrows(KiteConfigException::class.java) {
+            validateJavaVersion(99, "desktop { jvm { toolchain } }")
+        }
+        assertTrue(error.message.orEmpty().contains("desktop { jvm { toolchain } }"), error.message)
+    }
+
     @Test
     fun `logo safe-zone ratio is finite positive and contained by the canvas`() {
         assertEquals(66.0 / 108.0, validateLogoSafeZoneRatio(66.0 / 108.0))

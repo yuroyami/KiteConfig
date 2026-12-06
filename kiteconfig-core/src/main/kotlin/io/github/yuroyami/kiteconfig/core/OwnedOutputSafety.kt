@@ -191,14 +191,18 @@ public object OwnedOutputSafety {
         requireProjectContainedPath(manifestFile, projectRoot, "ownership manifest")
         val manifest = manifestFile.toPath().absoluteNormalized()
         if (!Files.exists(manifest, NOFOLLOW_LINKS)) return emptyList()
+        // The same checks as an install: the folder sits inside the project, with no symlink on the way.
+        requireInstallerInsideProject(installationRoot, projectRoot, "installation root")
+        requireSafePath(installationRoot, "installation root")
         val root = installationRoot.toPath().absoluteNormalized()
         return withInstallationLock(manifestFile, projectRoot) {
             val snapshot = readOwnershipManifest(manifest, owner)
-            val removed = mutableListOf<String>()
-            snapshot.entries.forEach { entry ->
+            // Check every entry before the first delete, so a modified file stops the removal
+            // with nothing removed.
+            val targets = snapshot.entries.mapNotNull { entry ->
                 val target = root.resolve(entry.relativePath).normalize()
                 requireContained(root, target, "owned output")
-                if (!Files.exists(target, NOFOLLOW_LINKS)) return@forEach
+                if (!Files.exists(target, NOFOLLOW_LINKS)) return@mapNotNull null
                 val attrs = safeAttributes(target, "owned output")
                 if (!attrs.isRegularFile) {
                     throw KiteConfigException("[kiteConfig] Owned output is no longer a regular file: $target")
@@ -206,11 +210,15 @@ public object OwnedOutputSafety {
                 if (sha256Bounded(target, MAX_MIGRATION_FILE_BYTES, "owned output") != entry.sha256) {
                     throw KiteConfigException(
                         "[kiteConfig] Refusing to remove modified generated output: $target. " +
-                            "Move your changes, or delete the file yourself.",
+                            "Move your changes, or delete the file yourself. Nothing was removed.",
                     )
                 }
+                entry.relativePath to target
+            }
+            val removed = mutableListOf<String>()
+            targets.forEach { (relative, target) ->
                 Files.delete(target)
-                removed += entry.relativePath
+                removed += relative
             }
             Files.deleteIfExists(manifest)
             removed
@@ -705,7 +713,13 @@ public object OwnedOutputSafety {
         return root to resolved
     }
 
-    /** Throws when any existing component is a symlink, junction, or special file. */
+    /**
+     * Throws when the path itself is a symlink, or when a component of its real path is
+     * a junction or special file.
+     *
+     * The real path has its symlinks resolved, so a symlink higher up is not seen here.
+     * [requireInstallerInsideProject] rejects those inside the project; run it first.
+     */
     public fun requireSafePath(file: File, label: String) {
         try {
             val original = file.toPath().toAbsolutePath().normalize()
@@ -1636,7 +1650,7 @@ public object OwnedOutputSafety {
         }
     }
 
-    private inline fun <T> withExclusiveLock(lock: Path, block: () -> T): T {
+    private inline fun <T> withExclusiveLock(lock: Path, crossinline block: () -> T): T {
         val parent = lock.parent ?: throw KiteConfigException("[kiteConfig] Lock has no parent: $lock")
         requireSafeExistingComponents(parent)
         Files.createDirectories(parent)
@@ -1649,8 +1663,10 @@ public object OwnedOutputSafety {
         // Checking and then opening leaves a window in which the lock path can be
         // swapped for a symlink, and a following open would then truncate whatever
         // it points at, outside the project. Opening no-follow closes that window.
-        return FileChannel.open(lock, CREATE, WRITE, NOFOLLOW_LINKS).use { channel ->
-            channel.lock().use { block() }
+        return JvmFileLocks.withLock(lock) {
+            FileChannel.open(lock, CREATE, WRITE, NOFOLLOW_LINKS).use { channel ->
+                channel.lock().use { block() }
+            }
         }
     }
 

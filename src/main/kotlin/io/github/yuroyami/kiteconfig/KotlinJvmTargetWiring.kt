@@ -1,12 +1,13 @@
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.validateJavaVersion
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
-import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.api.tasks.compile.JavaCompile
-import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmCompilerOptions
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinJvmCompilation
+import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 /**
@@ -27,16 +28,14 @@ internal object KotlinJvmTargetWiring {
     /**
      * [javaVersionString] is the `JavaVersion.toString()` form: "1.8", "17", "21".
      *
-     * Android modules pass `alignJava = false`: AGP owns their Java settings
-     * through `compileOptions`, which the Android wiring writes instead.
+     * On Android modules the Java level written here matches the `compileOptions`
+     * that the Android wiring sets, so both paths agree.
      */
-    fun apply(project: Project, javaVersionString: String, alignJava: Boolean = true) {
+    fun apply(project: Project, javaVersionString: String) {
         val target = JvmTarget.fromTarget(javaVersionString)
         project.tasks.withType(KotlinCompile::class.java).configureEach {
             compilerOptions.jvmTarget.set(target)
         }
-        if (!alignJava) return
-
         val java = JavaVersion.toVersion(javaVersionString).toString()
         project.tasks.withType(JavaCompile::class.java).configureEach {
             sourceCompatibility = java
@@ -44,23 +43,30 @@ internal object KotlinJvmTargetWiring {
         }
     }
 
+    /** True when [project] is a KMP module that declares at least one JVM target. */
+    fun hasJvmTargets(project: Project): Boolean =
+        project.extensions.findByType(KotlinMultiplatformExtension::class.java)
+            ?.targets?.withType(KotlinJvmTarget::class.java)?.isNotEmpty() == true
+
     /**
-     * Selects the JDK that compiles this project and runs its host tests.
-     *
-     * Applied through the Java extension, which Kotlin's own toolchain support
-     * reads as well, so one call covers both compilers. A module that already
-     * pinned a different toolchain keeps it: `languageVersion` is a property
-     * with a final value once set, and overwriting it is not this plugin's call.
+     * Sets [javaVersionString] on the JVM targets of a KMP module, after [apply] set
+     * the Android level on every Kotlin compile task. Configure actions run in the
+     * order they were added, so this one wins on the JVM target tasks.
      */
-    fun applyToolchain(project: Project, majorVersion: Int) {
-        val java = project.extensions.findByType(JavaPluginExtension::class.java) ?: return
-        val requested = JavaLanguageVersion.of(validateJavaVersion(majorVersion))
-        runCatching { java.toolchain.languageVersion.set(requested) }
-            .onFailure {
-                project.logger.info(
-                    "[kiteConfig] ${project.path} keeps its own Java toolchain; " +
-                        "kiteConfig { jvm { toolchain } } was not applied here.",
-                )
+    fun applyToJvmTargets(project: Project, javaVersionString: String) {
+        val kotlin = project.extensions.findByType(KotlinMultiplatformExtension::class.java) ?: return
+        val target = JvmTarget.fromTarget(javaVersionString)
+        val java = JavaVersion.toVersion(javaVersionString).toString()
+        kotlin.targets.withType(KotlinJvmTarget::class.java).configureEach {
+            compilations.configureEach {
+                compileTaskProvider.configure {
+                    (compilerOptions as? KotlinJvmCompilerOptions)?.jvmTarget?.set(target)
+                }
+                (this as? KotlinJvmCompilation)?.compileJavaTaskProvider?.configure {
+                    sourceCompatibility = java
+                    targetCompatibility = java
+                }
             }
+        }
     }
 }

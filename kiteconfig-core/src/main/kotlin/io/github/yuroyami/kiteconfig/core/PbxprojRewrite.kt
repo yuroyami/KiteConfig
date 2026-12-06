@@ -295,18 +295,19 @@ public fun rewritePbxproj(
                 0 -> errors += "pbxproj has no structurally valid knownRegions list; locale metadata was not changed"
                 1 -> {
                     val location = lists.single()
-                    val merged = linkedSetOf<String>().apply {
-                        add("Base")
-                        addAll(location.values.filterNot { it == "Base" })
-                        addAll(desired)
-                    }.toList()
+                    // Region names compare without case. The spelling already in the file wins.
+                    val merged = mutableListOf("Base")
+                    (location.values + desired).forEach { region ->
+                        if (merged.none { it.equals(region, ignoreCase = true) }) merged += region
+                    }
+                    val newline = if ("\r\n" in original) "\r\n" else "\n"
                     val lineStart = original.lastIndexOf('\n', location.assignmentRange.first - 1).let { if (it < 0) 0 else it + 1 }
                     val baseIndent = original.substring(lineStart, location.assignmentRange.first).takeWhile { it == ' ' || it == '\t' }
                     val entryIndent = baseIndent + "\t"
                     val replacement = merged.joinToString(
-                        separator = ",\n$entryIndent",
-                        prefix = "knownRegions = (\n$entryIndent",
-                        postfix = ",\n$baseIndent);",
+                        separator = ",$newline$entryIndent",
+                        prefix = "knownRegions = ($newline$entryIndent",
+                        postfix = ",$newline$baseIndent);",
                     ) { region -> pbxXcodeLiteral(region) }
                     replacements += TextReplacement(location.assignmentRange, replacement)
                     val current = original.substring(location.assignmentRange)

@@ -37,4 +37,16 @@ class TaskNamesTest {
         assertTrue(project.tasks.count { it.name.startsWith("kite") } >= 6)
     }
 
+
+    /** Both tasks take the Android logo ownership lock, so their order is fixed (#52). */
+    @Test
+    fun `the legacy icon cleanup runs after the Android logo task`() {
+        val project = ProjectBuilder.builder().build()
+        project.plugins.apply(KiteConfigPlugin::class.java)
+        val cleanup = project.tasks.getByName("kiteInternalLegacyIconCleanup")
+
+        val after = cleanup.mustRunAfter.getDependencies(cleanup).map { it.name }
+
+        assertTrue("kiteInternalAndroidLogo" in after, after.toString())
+    }
 }

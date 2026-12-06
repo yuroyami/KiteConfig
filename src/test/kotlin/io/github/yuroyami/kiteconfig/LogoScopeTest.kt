@@ -119,4 +119,31 @@ class LogoScopeTest {
         assertEquals("ios-ribbon.png", e.effectiveLogoOverlayFor(KitePlatform.IOS).get().asFile.name)
         assertNull(ext().withArt().effectiveLogoOverlayFor(KitePlatform.ANDROID).orNull)
     }
+
+    /** The root switch was never read (#53). */
+    @Test
+    fun `the root switch turns the logo off on every platform`() {
+        val e = ext().withArt()
+        e.logo { enabled.set(false) }
+
+        KitePlatform.entries.forEach { assertFalse(e.logoFlowsTo(it).get(), it.name) }
+    }
+
+    @Test
+    fun `a platform switch wins over the root switch`() {
+        val e = ext().withArt()
+        e.logo { enabled.set(false) }
+        e.android.logo { enabled.set(true) }
+
+        assertTrue(e.logoFlowsTo(KitePlatform.ANDROID).get())
+        assertFalse(e.logoFlowsTo(KitePlatform.IOS).get())
+    }
+
+    @Test
+    fun `the root switch alone does not turn on a logo without art`() {
+        val e = ext()
+        e.logo { enabled.set(true) }
+
+        assertFalse(e.logoFlowsTo(KitePlatform.ANDROID).get())
+    }
 }

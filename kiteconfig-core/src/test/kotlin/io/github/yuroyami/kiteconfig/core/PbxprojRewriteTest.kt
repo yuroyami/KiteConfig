@@ -615,4 +615,18 @@ class PbxprojRewriteTest {
         assertTrue(r.text.contains("pt-BR"), r.text)
         assertFalse(r.text.contains("pt-rBR"), r.text)
     }
+
+    /** The merge wrote LF into CRLF files and kept pt-BR next to pt-br (#62). */
+    @Test
+    fun `knownRegions keeps the line ending and ignores case`() {
+        val crlf = multiTarget.replace("knownRegions = ( Base, en, );", "knownRegions = ( Base, en, \"pt-br\", );")
+            .replace("\n", "\r\n")
+
+        val r = rewritePbxproj(crlf, null, null, null, null, listOf("en", "pt-BR", "fr"))
+
+        assertTrue(r.errors.isEmpty(), r.errors.toString())
+        assertTrue(Regex("(?<!\r)\n").find(r.text) == null, "a bare LF was written")
+        assertEquals(1, Regex("pt-br", RegexOption.IGNORE_CASE).findAll(r.text).count(), r.text)
+        assertTrue(r.text.contains("fr"), r.text)
+    }
 }

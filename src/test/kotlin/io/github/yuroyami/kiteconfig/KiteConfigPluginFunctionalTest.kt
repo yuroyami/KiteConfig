@@ -2558,6 +2558,57 @@ class KiteConfigPluginFunctionalTest {
         assertTrue(compiled.output.contains("BUILD SUCCESSFUL") || compiled.output.isNotEmpty())
     }
 
+    /** jvm { toolchain } used set() in afterEvaluate, so it replaced the module's own toolchain (#56). */
+    @Test
+    fun `a module's own toolchain wins over jvm toolchain`() {
+        write(
+            "settings.gradle.kts",
+            """
+            pluginManagement {
+                repositories { mavenCentral(); gradlePluginPortal(); google() }
+            }
+            dependencyResolutionManagement {
+                repositories { mavenCentral(); google() }
+            }
+            rootProject.name = "fixture"
+            include(":pinned", ":plain")
+            """.trimIndent(),
+        )
+        write(
+            "build.gradle.kts",
+            """
+            plugins {
+                id("org.jetbrains.kotlin.jvm") apply false
+                id("io.github.yuroyami.kiteconfig")
+            }
+            kiteConfig {
+                appName = "Toolchains"
+                version = "1.0.0"
+                appId = "com.example.toolchains"
+                jvm { toolchain = 21 }
+            }
+            """.trimIndent(),
+        )
+        listOf("pinned" to "kotlin { jvmToolchain(17) }", "plain" to "").forEach { (module, body) ->
+            write(
+                "$module/build.gradle.kts",
+                """
+                plugins { id("org.jetbrains.kotlin.jvm") }
+                $body
+                val level = java.toolchain.languageVersion
+                tasks.register("printToolchain") {
+                    doLast { println("TOOLCHAIN_$module=" + level.get().asInt()) }
+                }
+                """.trimIndent(),
+            )
+        }
+
+        val result = run(":pinned:printToolchain", ":plain:printToolchain")
+
+        assertTrue(result.output.contains("TOOLCHAIN_pinned=17"), result.output)
+        assertTrue(result.output.contains("TOOLCHAIN_plain=21"), result.output)
+    }
+
     /**
      * Exclusion has to be a real boundary, not a display convention.
      *

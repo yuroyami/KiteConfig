@@ -95,8 +95,9 @@ awk -v version="$version" -v local_jar="$local_jar" '
 ' "$module/module.yaml" > "$tmp/module.yaml"
 
 if [ "$local_jar" = 1 ]; then
-  grep -qxF "  - mavenLocal" "$tmp/module.yaml" && grep -qxF "  - io.github.yuroyami:kiteconfig:0.0.0-dev" "$tmp/module.yaml" ||
+  if ! { grep -qxF "  - mavenLocal" "$tmp/module.yaml" && grep -qxF "  - io.github.yuroyami:kiteconfig:0.0.0-dev" "$tmp/module.yaml"; }; then
     fail "The plugin module has a module.yaml that this script does not know. Nothing was changed."
+  fi
 elif grep -qE "mavenLocal|0\.0\.0-dev" "$tmp/module.yaml" ||
   ! grep -qxF "  - io.github.yuroyami:kiteconfig:$version" "$tmp/module.yaml" ||
   ! grep -qxF "    url: https://plugins.gradle.org/m2" "$tmp/module.yaml"; then

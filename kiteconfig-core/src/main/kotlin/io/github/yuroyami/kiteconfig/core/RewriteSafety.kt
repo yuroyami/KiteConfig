@@ -11,8 +11,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.locks.ReentrantLock
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.PosixFileAttributeView
@@ -92,6 +90,10 @@ public fun requireContainedPath(
         cursor = cursor.resolve(part)
         if (Files.exists(cursor, LinkOption.NOFOLLOW_LINKS)) {
             require(!Files.isSymbolicLink(cursor)) { "symlink traversal is not allowed for rewrites: $cursor" }
+            // The JDK reports a Windows junction as "other", not as a symlink.
+            require(!Files.readAttributes(cursor, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).isOther) {
+                "junction or special file is not allowed for rewrites: $cursor"
+            }
         }
     }
     if (mustExist) require(Files.exists(path, LinkOption.NOFOLLOW_LINKS)) { "rewrite target does not exist: $path" }
@@ -175,13 +177,10 @@ public fun applyTextRewritePlan(
     requireContainedPath(safeRoot, lockDirectory.toFile(), mustExist = true, requireRegularFile = false)
     val lockPath = lockDirectory.resolve("rewrite.lock")
     require(!Files.isSymbolicLink(lockPath)) { "rewrite lock may not be a symlink: $lockPath" }
-    // A file lock belongs to the whole JVM: a second thread of this JVM that asks for it gets
-    // OverlappingFileLockException instead of waiting. Gradle runs tasks on several threads of
-    // one daemon, so threads queue on a JVM lock first and only one of them takes the file lock.
-    val jvmLock = jvmRewriteLocks.computeIfAbsent(lockPath.toAbsolutePath().normalize()) { ReentrantLock() }
-    jvmLock.lock()
-    try {
-    FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+    // Threads of one Gradle daemon queue on a JVM lock first, see JvmFileLocks.
+    JvmFileLocks.withLock(lockPath) {
+    // NOFOLLOW_LINKS on the open itself closes the window between the check above and the open.
+    FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS).use { channel ->
         channel.lock().use {
             normalized.forEach { verifyUnchanged(it) }
             val staged = mutableListOf<Triple<PlannedTextChange, Path, ByteArray>>()
@@ -222,14 +221,10 @@ public fun applyTextRewritePlan(
             }
         }
     }
-    } finally {
-        jvmLock.unlock()
     }
     return RewriteApplyResult(normalized.size, normalized.size, false)
 }
 
-/** One lock per rewrite lock file, shared by every thread of this JVM. */
-private val jvmRewriteLocks = ConcurrentHashMap<Path, ReentrantLock>()
 
 private fun verifyUnchanged(change: PlannedTextChange) {
     val path = change.file.toPath()

@@ -74,4 +74,19 @@ class PlatformBlocksTest {
         val e = ext()
         assertTrue(e.effectiveDesktopEnabled.get())
     }
+
+    /** The guards and the early check read only the root target (#57). */
+    @Test
+    fun `a JVM value in a platform block counts as declared`() {
+        val e = ext()
+        assertFalse(e.anyJvmValueDeclared)
+
+        e.desktop.jvm { toolchain.set(21) }
+
+        assertTrue(e.anyJvmValueDeclared)
+        assertEquals(
+            listOf("desktop { jvm { toolchain } }"),
+            e.declaredJvmValues.filter { it.second.isPresent }.map { it.first },
+        )
+    }
 }

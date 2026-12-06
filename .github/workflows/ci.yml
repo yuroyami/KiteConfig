@@ -184,7 +184,8 @@ jobs:
           ./kotlin build
           ./kotlin check
           # The sample is in sync, so the command must leave the tracked file as it is.
-          ./kotlin do kiteSyncIos
+          # 'do' is quoted because shellcheck reads a bare do as a shell keyword.
+          ./kotlin 'do' kiteSyncIos
 
       # Users install the plugin with install-kiteconfig.sh. Run it the same way in a new
       # project outside the checkout, against the latest release and the published jar.

@@ -140,7 +140,8 @@ public fun isValidAppleBuildNumber(value: String): Boolean {
     if (components.any {
             it.isEmpty() ||
                 it.length > MAX_APPLE_BUILD_COMPONENT_DIGITS ||
-                it.any { c -> !c.isDigit() } ||
+                // ASCII only: isDigit() and toLongOrNull() also accept Arabic-Indic and other digits.
+                it.any { c -> c !in '0'..'9' } ||
                 it.toLongOrNull() == null
         }
     ) {
@@ -247,9 +248,9 @@ public fun validateSdkLevels(compileSdk: Int?, minSdk: Int?, targetSdk: Int?) {
 }
 
 @InternalKiteCoreApi
-public fun validateJavaVersion(value: Int): Int {
+public fun validateJavaVersion(value: Int, property: String = "jvm { target }"): Int {
     if (value !in 8..26) {
-        throw KiteConfigException("kiteConfig { jvm { target } } must be a supported Java language level in 8..26; got $value.")
+        throw KiteConfigException("kiteConfig { $property } must be a supported Java language level in 8..26; got $value.")
     }
     return value
 }
