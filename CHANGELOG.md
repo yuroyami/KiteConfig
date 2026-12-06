@@ -4,6 +4,46 @@ All notable changes to this project are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions track the
 Gradle Plugin Portal releases.
 
+## 3.3.0
+
+### Changed
+
+- `jvm { toolchain }` is a default now. A module that sets its own Java
+  toolchain keeps it. Before, KiteConfig replaced it. When the toolchain cannot
+  be set, the build prints a warning. Before, the message was at `info` level.
+- A Kotlin Multiplatform module with an Android target and JVM targets builds
+  each target at the level of its platform. The JVM targets use
+  `desktop { jvm { target } }`. The module takes the newer of the two
+  toolchains. Before, every target used the Android level.
+
+### Fixed
+
+- The root `logo { enabled = false }` and `locales { enabled = false }` turn the
+  topic off on every platform. A platform switch still wins. Before, the plugin
+  did not read the root switches. The root logo switch cannot turn on a logo
+  that has no art.
+- `jvm { toolchain }` reaches every Android application and library module:
+  with the built-in Kotlin support of AGP 9, with the Kotlin Android plugin, or
+  without Kotlin. AGP reads the toolchain early, so the value was often too late
+  or never set. The 3.2.0 entry said that `android { jvm { } }` reaches every
+  supported AGP version. That was true for `target` only.
+- The Android logo task and the legacy icon cleanup task wait for each other.
+  Before, one build could fail with `OverlappingFileLockException`. The cleanup
+  task also runs after the logo task now.
+- A JVM value set only in a platform block, or a root `toolchain` alone, is
+  validated early and triggers the classloader checks. The error names the
+  property that holds the bad value. Before, only the root `target` was
+  checked, and the error always named `jvm { target }`.
+- Removing the iOS splash catalog or the iOS debug icon runs the same path checks
+  as the install. A file edited by hand now stops the removal before any file is
+  deleted. Before, the files checked before it were already gone.
+- An Apple build number accepts the ASCII digits 0 to 9 only. Before, Arabic-Indic
+  and other Unicode digits passed.
+- The source rewrite lock is opened without following symlinks, and a Windows
+  junction inside a rewrite path is refused.
+- The `knownRegions` rewrite keeps the line ending of the project file and
+  compares region names without case. The spelling already in the file wins.
+
 ## 3.2.0
 
 ### Changed

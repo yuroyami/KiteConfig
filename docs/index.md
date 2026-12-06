@@ -33,7 +33,7 @@ In the **root** `build.gradle.kts`:
 plugins {
     kotlin("multiplatform") version "2.5.0" apply false
     id("com.android.application") version "9.5.3" apply false
-    id("io.github.yuroyami.kiteconfig") version "3.2.0"
+    id("io.github.yuroyami.kiteconfig") version "3.3.0"
 }
 
 kiteConfig {
