@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions track the
 Gradle Plugin Portal releases.
 
+## Unreleased
+
+### Changed
+
+- The Kotlin Toolchain plugin module needs Kotlin Toolchain 0.15.0 or newer.
+  Before, the minimum was 0.14.1. The install script stops on an older
+  toolchain. Run `./kotlin update` before you install.
+
 ## 3.3.0
 
 ### Changed
