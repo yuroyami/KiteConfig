@@ -13,6 +13,11 @@ dependencies:
   - io.github.yuroyami:kiteconfig:0.0.0-dev
 
 settings:
+  jvm:
+    jdk:
+      version: 25
+    # The bytecode target it had before the JDK was pinned.
+    release: 25
   kotlin:
     version: 2.5.0
     optIns: [ io.github.yuroyami.kiteconfig.core.InternalKiteCoreApi ]

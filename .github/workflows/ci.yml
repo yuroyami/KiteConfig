@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Gradle on JDK 17 still builds the plugin. Its tests would run on the JDK 21
+          # Gradle on JDK 17 still builds the plugin. Its tests would run on the JDK 25
           # toolchain, the same as the JDK 21 Linux entry, so this entry skips them.
           - os: ubuntu-24.04
             java: 17
@@ -46,23 +46,22 @@ jobs:
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
 
-      - name: Set up JDK 21 build toolchain
+      - name: Set up JDK 25 build toolchain
         uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
-      - name: Remember JDK 21 toolchain location
-        if: matrix.java == 17
+      - name: Remember JDK 25 toolchain location
         shell: bash
-        run: printf 'JDK21_HOME=%s\n' "$JAVA_HOME" >> "$GITHUB_ENV"
+        run: printf 'JDK25_HOME=%s\n' "$JAVA_HOME" >> "$GITHUB_ENV"
 
-      - name: Set up JDK 17 Gradle runtime
-        if: matrix.java == 17
+      # The matrix JDK runs Gradle. The JDK 25 toolchain above compiles the plugin.
+      - name: Set up JDK ${{ matrix.java }} Gradle runtime
         uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ matrix.java }}
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
@@ -71,8 +70,8 @@ jobs:
         shell: bash
         run: |
           TOOLCHAIN_ARGS=()
-          if [[ -n "${JDK21_HOME:-}" ]]; then
-            TOOLCHAIN_ARGS=(-Dorg.gradle.java.installations.paths="$JDK21_HOME")
+          if [[ -n "${JDK25_HOME:-}" ]]; then
+            TOOLCHAIN_ARGS=(-Dorg.gradle.java.installations.paths="$JDK25_HOME")
           fi
           read -ra EXTRA_ARGS <<< "${{ matrix.gradle-args }}"
           ./gradlew "${TOOLCHAIN_ARGS[@]}" build validatePlugins "${EXTRA_ARGS[@]}" --configuration-cache --configuration-cache-problems=fail --stacktrace
@@ -149,11 +148,11 @@ jobs:
       - name: Check out source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4

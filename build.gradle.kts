@@ -38,7 +38,7 @@ plugins {
     `maven-publish`
     signing
     id("com.gradle.plugin-publish") version "2.2.1"
-    id("org.jetbrains.dokka") version "2.3.0"
+    id("org.jetbrains.dokka") version "2.3.1"
     id("org.cyclonedx.bom") version "3.6.1"
 }
 
@@ -157,7 +157,7 @@ java {
     withSourcesJar()
     withJavadocJar()
     toolchain {
-        languageVersion.set(JavaLanguageVersion.of(21))
+        languageVersion.set(JavaLanguageVersion.of(25))
     }
 }
 
@@ -182,12 +182,12 @@ tasks.named("checkKotlinAbi") {
     mustRunAfter("updateKotlinAbi")
 }
 
-// Compile with the producer's JDK 21 toolchain but emit Java-17 bytecode so a
+// Compile with the producer's JDK 25 toolchain but emit Java-17 bytecode so a
 // consumer Gradle daemon on JDK 17 can load the plugin without linkage failures.
 tasks.withType<JavaCompile>().configureEach { options.release.set(17) }
 tasks.withType<KotlinCompile>().configureEach {
     compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
-    // The build runs on JDK 21. This flag compiles against the JDK 17 API, so a call to a
+    // The build runs on JDK 25. This flag compiles against the JDK 17 API, so a call to a
     // newer JDK API is a compile error and not a failure in the Gradle daemon of a user.
     compilerOptions.freeCompilerArgs.add("-Xjdk-release=17")
     // `kotlin-dsl` passes `-jvm-default=enable`, which also emits public `DefaultImpls`
