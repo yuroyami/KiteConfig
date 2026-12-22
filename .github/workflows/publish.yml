@@ -50,11 +50,15 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "KITE_CONFIG_VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Set up JDK 25
+      # JDK 21 runs agpCompatibilityTest, because its old Gradle versions cannot run on JDK 25.
+      # The last version in the list becomes JAVA_HOME, so JDK 25 runs Gradle.
+      - name: Set up JDK 21 and JDK 25
         uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: |
+            21
+            25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
