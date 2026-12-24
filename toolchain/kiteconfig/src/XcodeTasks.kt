@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteconfig.toolchain
 
+import io.github.yuroyami.kiteconfig.core.KiteConfigException
 import io.github.yuroyami.kiteconfig.core.KiteLog
 import io.github.yuroyami.kiteconfig.core.PbxprojResult
 import io.github.yuroyami.kiteconfig.core.applyTextRewritePlan
@@ -86,12 +87,23 @@ fun checkXcodeProject(
     }
 }
 
+/** Runs shared code and words its failure for a `module.yaml` user. */
+internal inline fun <T> inToolchainWords(block: () -> T): T = try {
+    block()
+} catch (failure: KiteConfigException) {
+    throw IllegalArgumentException(failure.message.orEmpty().inToolchainWords(), failure)
+}
+
 /** The shared code names Gradle DSL in its messages. A `module.yaml` user needs the setting name. */
 internal fun String.inToolchainWords(): String = this
     .replace("ios { xcodeTargets(...) }", "plugins: kiteconfig: ios: targets")
     .replace("kiteConfig { locales }", "plugins: kiteconfig: locales")
     .replace("kiteConfig { appName }", "plugins: kiteconfig: appName")
     .replace("kiteConfig { version }", "plugins: kiteconfig: version")
+    .replace("kiteConfig { ios { version { buildNumber = \"...\" } } }", "plugins: kiteconfig: buildNumber")
+    .replace("kiteConfig { buildConfig }", "plugins: kiteconfig: buildConfig")
+    .replace("kiteConfig buildConfig field", "plugins: kiteconfig: buildConfig field")
+    .replace("kiteConfig Apple marketing version", "plugins: kiteconfig: version")
     .replace("kiteConfig resolved Android applicationId", "plugins: kiteconfig: androidApplicationId")
     .replace("kiteConfig resolved Apple bundle identifier", "plugins: kiteconfig: iosBundleId")
 
@@ -111,7 +123,7 @@ private fun rewrite(
     iosBundleId: String?,
     locales: List<String>,
     targets: List<String>,
-): PbxprojResult {
+): PbxprojResult = inToolchainWords {
     require(targets.none(String::isBlank) && targets.distinct().size == targets.size) {
         "plugins: kiteconfig: ios: targets must hold unique names that are not blank."
     }
@@ -122,7 +134,7 @@ private fun rewrite(
     }
     val result = rewritePbxproj(
         original = original,
-        marketingVersion = version,
+        marketingVersion = version.trim(),
         buildNumber = resolveBuildNumber(version, rebuild, buildNumber),
         appName = null,
         bundleId = iosIdOf(appId, iosBundleId),
@@ -133,5 +145,5 @@ private fun rewrite(
         "The Xcode project cannot be updated:\n" + result.errors.joinToString("\n") { "  ${it.inToolchainWords()}" }
     }
     result.warnings.forEach { println("[kiteconfig] $it") }
-    return result
+    result
 }

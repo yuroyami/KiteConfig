@@ -21,8 +21,13 @@ class XcodeSyncTest {
 
     private fun Path.pbxproj(): Path = resolve("iosApp/iosApp.xcodeproj/project.pbxproj")
 
-    private fun sync(root: Path, targets: List<String> = listOf("Fixture App")) = syncXcodeProject(
-        version = "4.1.1", rebuild = 1, buildNumber = null, appId = "com.acme.app", iosBundleId = null,
+    private fun sync(
+        root: Path,
+        targets: List<String> = listOf("Fixture App"),
+        version: String = "4.1.1",
+        buildNumber: String? = null,
+    ) = syncXcodeProject(
+        version = version, rebuild = 1, buildNumber = buildNumber, appId = "com.acme.app", iosBundleId = null,
         locales = listOf("en", "pt-BR"), xcodeProject = "iosApp/iosApp.xcodeproj", targets = targets,
         projectRootDir = root.toString(),
     )
@@ -138,5 +143,21 @@ class XcodeSyncTest {
         val root = Files.createTempDirectory("kite-none")
         syncXcodeProject("4.1.1", 1, null, "com.acme.app", null, emptyList(), null, emptyList(), root.toString())
         checkXcodeProject("4.1.1", 1, null, "com.acme.app", null, emptyList(), null, emptyList(), root.toString())
+    }
+
+    @Test
+    fun `a version with outer spaces is trimmed, as in the generated object`() {
+        val root = project()
+        sync(root, version = " 4.1.1 ")
+        assertTrue("MARKETING_VERSION = 4.1.1;" in root.pbxproj().readText())
+    }
+
+    @Test
+    fun `errors for the version and the build number name the module yaml setting`() {
+        val root = project()
+        val version = assertFailsWith<IllegalArgumentException> { sync(root, version = "1.2.3.4", buildNumber = "7") }
+        assertTrue(version.message.orEmpty().startsWith("plugins: kiteconfig: version"), version.message)
+        val build = assertFailsWith<IllegalArgumentException> { sync(root, buildNumber = "abc") }
+        assertTrue(build.message.orEmpty().startsWith("plugins: kiteconfig: buildNumber"), build.message)
     }
 }

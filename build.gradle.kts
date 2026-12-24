@@ -226,6 +226,16 @@ tasks.named<Test>("test") {
     inputs.dir(layout.projectDirectory.dir("kiteconfig-core/src/main/kotlin"))
         .withPropertyName("kiteConfigCoreDocumentedSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // The workflow, script, document and image tests read these files from the checkout.
+    inputs.files(
+        fileTree(".github"),
+        fileTree("art"),
+        fileTree("toolchain") { exclude("**/build/**", "**/.kiteconfig/**", "**/.gradle/**", "**/.kotlin/**") },
+        "README.md", "FEATURES.md", "CHANGELOG.md", "CONTRIBUTING.md",
+        "docs/index.md", "docs/requirements.txt", "build.gradle.kts",
+    )
+        .withPropertyName("kiteConfigCheckedRepositoryFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 dependencyLocking {

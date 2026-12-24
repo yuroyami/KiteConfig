@@ -62,4 +62,11 @@ class ToolchainDocsTest {
             assertFalse(section.contains("launch screens"), "$name keeps its own list")
         }
     }
+
+    @Test
+    fun `the readme names the minimum toolchain and the rule for replacing a folder`() {
+        val minimum = File("toolchain/kiteconfig/minimum-toolchain.txt").readText().trim()
+        assertTrue("Kotlin Toolchain $minimum or newer" in toolchainReadme)
+        assertTrue("only when an earlier run of the script made that folder" in toolchainReadme)
+    }
 }

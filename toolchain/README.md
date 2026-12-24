@@ -46,7 +46,7 @@ So the plugin module lives in your project, and `install-kiteconfig.sh` copies i
 
 ## Add the plugin to a project
 
-This needs KiteConfig 3.0.0 or newer.
+This needs KiteConfig 3.0.0 or newer, and a project on Kotlin Toolchain 0.15.0 or newer.
 
 1. Open a terminal in the folder that holds `project.yaml`.
 2. Download the install script of the latest release and its checksum:
@@ -101,7 +101,8 @@ Do not edit the files in `./kiteconfig`, because the next update replaces them.
 - It downloads the source archive of the release from GitHub.
 - It copies the plugin module (`toolchain/kiteconfig/`, without its tests) into `./kiteconfig`.
 - It points `kiteconfig/module.yaml` at the released KiteConfig jar on the Gradle Plugin Portal.
-- It replaces `./kiteconfig` only when that folder holds the KiteConfig plugin module.
+- It replaces `./kiteconfig` only when an earlier run of the script made that folder. It knows the folder by the first line of `kiteconfig/module.yaml`.
+  It refuses a folder that you copied by hand. Move that folder away first.
 
 The script needs `bash`, `curl` and `tar`. On Windows, run it in Git Bash.
 

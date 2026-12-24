@@ -27,11 +27,12 @@ class BuildConfigTaskTest {
         appId: String? = "com.acme.app",
         androidApplicationId: String? = null,
         iosBundleId: String? = null,
+        locales: List<String> = listOf("en"),
     ): Path {
         val out = Files.createTempDirectory("kite-buildconfig")
         generateBuildConfig(
             appName = appName, version = version, rebuild = 1, buildNumber = buildNumber, appId = appId,
-            androidApplicationId = androidApplicationId, iosBundleId = iosBundleId, locales = listOf("en"),
+            androidApplicationId = androidApplicationId, iosBundleId = iosBundleId, locales = locales,
             buildConfig = config, outputDir = out,
         )
         return out.resolve("kiteconfig/generated/KiteBuildConfig.kt")
@@ -84,5 +85,33 @@ class BuildConfigTaskTest {
     @Test
     fun `a disabled object writes no file`() {
         assertFalse(generate(Config(enabled = false)).exists())
+    }
+
+    @Test
+    fun `an appId that no platform accepts is refused`() {
+        val failure = assertFailsWith<IllegalArgumentException> { generate(Config(), appId = "not an id") }
+        assertTrue("plugins: kiteconfig: appId" in failure.message.orEmpty(), failure.message)
+    }
+
+    // A hyphen is valid only for Apple and an underscore only for Android.
+    @Test
+    fun `an appId that one platform accepts passes`() {
+        assertTrue("com.acme.my-app" in generate(Config(), appId = "com.acme.my-app").readText())
+        assertTrue("com.acme.my_app" in generate(Config(), appId = "com.acme.my_app").readText())
+    }
+
+    @Test
+    fun `errors for locales and fields name the module yaml setting`() {
+        val failures = listOf(
+            "plugins: kiteconfig: locales" to assertFailsWith<IllegalArgumentException> { generate(Config(), locales = listOf("e n")) },
+            "plugins: kiteconfig: buildConfig" to assertFailsWith<IllegalArgumentException> {
+                generate(Config(fields = mapOf("appName" to "x")))
+            },
+        )
+        for ((setting, failure) in failures) {
+            val message = failure.message.orEmpty()
+            assertTrue(message.startsWith(setting), message)
+            assertFalse("kiteConfig {" in message, message)
+        }
     }
 }
