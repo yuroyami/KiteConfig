@@ -126,6 +126,7 @@ public final class io/github/yuroyami/kiteconfig/core/DesktopIdentityKt {
 	public static final fun deriveLinuxPackageName (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun deriveUpgradeUuid (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateDesktopPackageVersion (Ljava/lang/String;Ljava/util/Set;)Ljava/lang/String;
+	public static final fun validateLinuxPackageName (Ljava/lang/String;)Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kiteconfig/core/DiagnosticTextKt {

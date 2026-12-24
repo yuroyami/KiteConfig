@@ -138,7 +138,7 @@ kiteConfig {
     optIns {                            // on as soon as a marker is added
         add("kotlinx.cinterop.ExperimentalForeignApi")
         builtIns = true                 // default
-        // projects(":shared")          // default: every Kotlin/Native project
+        // projects(":shared")          // default: modules { shared }
     }
 
     // ───────── Platform blocks: differences and native settings ──────
@@ -204,7 +204,7 @@ kiteConfig {
     web {
         ioWorker {                      // off until enabled = true
             enabled = true
-            targets("js")               // only when several browser targets exist
+            targets("js")               // required: at least one browser target
             packageName = "com.example.jetzy.generated"
         }
     }
@@ -433,7 +433,7 @@ All in the `kiteconfig` group. Nothing attaches to `build` or `check`.
 | --- | --- | --- |
 | `kiteVerify` | nothing | Prints the resolved model |
 | `kiteDoctor` | nothing | Diagnoses the setup; never fails the build |
-| `kitePlan` | nothing | Lists exactly what would change, with paths |
+| `kitePlan` | nothing | Lists what an apply may touch, and the changes it would still make |
 | `kiteCheck` | `build/` | The same findings as JSON or SARIF; fails on errors |
 | `kiteApply` | source | Applies the changes for every selected platform |
 | `kiteApplyAndroid`, `kiteApplyIos` | source | Applies one platform's changes |
@@ -442,8 +442,12 @@ All in the `kiteconfig` group. Nothing attaches to `build` or `check`.
 With `autoApply = true`, an ordinary build runs the plan for the platform it is
 building. An Android build never applies iOS changes.
 
-Run `./gradlew kitePlan` before your first apply. It shows everything that would
-change and writes nothing.
+Run `./gradlew kitePlan` before your first apply. It lists the operations, the
+paths they may touch, and under "Planned changes" what is still to do. After an
+apply that part says `[nothing to change]`. The task writes nothing.
+
+The report tasks print plain text. Add `--console=rich` or
+`-Pkiteconfig.color=true` for color.
 
 ## Safety
 

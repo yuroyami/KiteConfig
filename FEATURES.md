@@ -160,7 +160,7 @@ selected.
 | `android { version { rebuild } }` | `Property<Int>` | Feeds the scheme as `v.rebuild`. Bump it when Play has already taken the current code. |
 | `android { version { publishedBuildNumber } }` | `Property<String>` | Optional offline lower bound. The next resolved Android code must be greater while Android version propagation is active for a detected app. KiteConfig does not contact a store. |
 | `ios { version }` | `Property<String>` | Apple `MARKETING_VERSION`. It must contain one to three non-negative integer components. The scheme needs three, so a shorter version also needs `buildNumber`. |
-| `ios { version { buildNumber } }` | `Property<String>` | Apple `CURRENT_PROJECT_VERSION`. It follows the scheme unless you assign a value. An assigned value accepts one to three numeric components. The positive first part may use at most four digits, and each optional later part may use at most two. |
+| `ios { version { buildNumber } }` | `Property<String>` | Apple `CURRENT_PROJECT_VERSION`. It follows the scheme unless you assign a value. An assigned value accepts one to three numeric components of at most ten digits each. The first one must be positive. |
 | `ios { version { rebuild } }` | `Property<Int>` | Feeds the scheme as `v.rebuild` for Apple. Bump it when TestFlight has already taken the current build number. |
 | `appId` | `Property<String>` | Reverse-DNS base for every platform identifier. |
 | `<platform> { appId }` | `Property<String>` | That platform's exact identifier. No suffix is involved once it is set. |
@@ -423,9 +423,9 @@ NDK syntax, Java levels, and supported runtime tool versions.
 ## Generated BuildConfig
 
 BuildConfig generation is an optional way to read public app identity and
-client configuration from KMP code. Configuring `buildConfig { }` turns it on.
-Opening the block is the only switch: remove or comment out `buildConfig { }`
-to turn generation off.
+client configuration from KMP code. It is on as soon as `buildConfig { }` has a
+field, or when you set `enabled = true` for the identity alone. Set
+`enabled = false` to turn it off and keep the block.
 
 When enabled, KiteConfig:
 
@@ -830,27 +830,32 @@ The logo can come from another task, for example
 
 ## Launch screens
 
-`splash { }` delivers a launch screen from one block. Opening the block is the
-switch; it flows to every platform unless you stop it.
+`splash { }` delivers a launch screen from one block. It is off until you set
+`enabled = true`. Then it flows to every platform unless you stop it. Android also
+needs the name of your app theme, in `android { splash { theme } }`.
 
 ```kotlin
 splash {
+    enabled = true
     image = layout.projectDirectory.file("art/splash.png")   // default: logo { foreground }
     backgroundColor = "#101014"                              // default: the color of logo { background }
     dark {
         image = layout.projectDirectory.file("art/splash-dark.png")
         backgroundColor = "#000000"
     }
-    android { theme = "Theme.App.Splash" }
+}
+android {
+    splash { theme = "Theme.App" }
 }
 ```
 
 | Member | Default | Notes |
 | --- | --- | --- |
+| `enabled` | `false` | Turns the launch screen on. |
 | `image` | `logo { foreground }` | Art for the launch screen. |
 | `backgroundColor` | the color of `logo { background }` | Background behind the art. |
 | `dark { image }`, `dark { backgroundColor }` | unset | Dark-mode variant. |
-| `android { theme }` | unset | Theme name for the generated Android 12 splash. |
+| `android { splash { theme } }` | unset | The app theme that the generated Android 12 splash theme inherits and returns to. Required on Android. |
 
 Android 12 hides everything outside a circle of 192 dp. Art that reaches into the
 corners gets smaller until all of it is inside. Art that already fits keeps its size.
@@ -866,10 +871,10 @@ Diagnostics are `KTCNFG090` to `KTCNFG095`.
 
 | Task | Behavior |
 |---|---|
-| `kiteVerify` | Prints the best available resolved values and selected paths. It does not change files. |
+| `kiteVerify` | Prints the best available resolved values and selected paths, with an extra line for each platform value that differs from the shared one. It does not change files. |
 | `kiteDoctor` | Runs resilient setup checks and reports findings. Findings do not fail the task. |
 | `kiteCheck` | Uses the same checks, writes deterministic JSON or SARIF, then fails on errors or optionally on warnings. |
-| `kitePlan` | Reports selected operations, paths, targets, and policies without changing files. |
+| `kitePlan` | Reports selected operations, the paths they may touch, targets, policies, and the changes an apply would still make. It does not change files. |
 
 Choose the report of the strict CI task on the command line:
 
@@ -895,12 +900,19 @@ Stable diagnostic families are:
 | `KTCNFG070` to `KTCNFG071` | Exact Android project and Xcode target selectors |
 | `KTCNFG080` to `KTCNFG087` | Desktop identity, icons, Compose plugin compatibility, application selection, bundle identifier, package version, and Linux or Windows packaging names |
 | `KTCNFG090` to `KTCNFG095` | Splash delivery, automatic application, and Xcode-driven build timing |
+| `KTCNFG100` | A rule that stops an ordinary build, one finding for each broken rule |
 | `KTCNFG901` to `KTCNFG952` | Provider, path, and input-fingerprint resolution |
 | `KTCNFG960` to `KTCNFG975` | Splash, version-guard, auto-rewrite, model validation, and debug-build provider resolution |
 | `KTCNFG999` | Unexpected diagnostic-engine failure |
 
-`KTCNFG011` reports a managed plist key that does not yet carry the declared value. It is an
-error until `kiteApplyIos` writes the value.
+`KTCNFG011` reports a managed plist key that does not yet carry the declared
+value. It is an error until `kiteApplyIos` writes the value.
+
+`KTCNFG094` and `KTCNFG095` are advice about when changes are applied. They pass,
+so an aligned project also passes `--fail-on-warnings`.
+
+A finding that has no file of its own points at the root build script in SARIF,
+because code scanning shows only results that have a location.
 
 `KTCNFG021` checks the values in the Xcode project. `PRODUCT_NAME = Jetzy;` and
 `PRODUCT_NAME = "Jetzy";` hold the same value, so a project that differs only in
@@ -912,8 +924,8 @@ a value differs.
 Every migration or installer follows these rules:
 
 - The capability stays off until you configure its block.
-- Ordinary build tasks do not depend on source-changing tasks, unless
-  `autoApply` is on.
+- Ordinary build tasks do not depend on source-changing tasks, unless you set
+  `autoApply = true`.
 - The complete operation is planned before the first source write.
 - User-owned text is read as strict UTF-8.
 - Paths must stay inside their declared roots.

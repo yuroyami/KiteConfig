@@ -157,12 +157,12 @@ import org.gradle.api.provider.Provider
  * list and for the two values that resolve later than the rest.
  *
  * @see KiteAppNameScope for name overrides and flow.
- * @see KiteIdScope for identity suffix corners.
- * @see KiteVersionScope for the formula and version corners.
+ * @see KiteAppIdScope for the identifier of one platform.
+ * @see KiteVersionScope for the version and the build-number scheme.
  * @see KiteLocalesScope for the pinned list and the Android res filter.
- * @see KiteConfigLogoExtension for icon art.
+ * @see KiteLogoScope for icon art.
  * @see KiteSplashScope for launch-screen art on all three platforms.
- * @see VersionCodeScheme for the build-number formula input.
+ * @see VersionCodeScheme for a build-number scheme of your own.
  */
 @KiteDsl
 public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
@@ -873,10 +873,10 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal fun effectiveVersionFor(p: KitePlatform): Provider<String> =
         platformExtension(p).version.orElse(version)
 
-    private fun effectiveRebuildFor(p: KitePlatform): Provider<Int> =
+    internal fun effectiveRebuildFor(p: KitePlatform): Provider<Int> =
         platformExtension(p).versionDetails.rebuild.orElse(versionScope.rebuild).orElse(0)
 
-    private fun effectiveSchemeFor(p: KitePlatform): Provider<VersionCodeScheme> =
+    internal fun effectiveSchemeFor(p: KitePlatform): Provider<VersionCodeScheme> =
         platformExtension(p).versionDetails.schemeProp
             .orElse(versionScope.schemeProp)
             .orElse(VersionSchemes.DEFAULT)
@@ -1003,8 +1003,8 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
      * Whether Android installs the icon into its own source tree.
      *
      * Each installer asks about its own platform. Asking whether the topic is on
-     * *anywhere* is what let `logo { only(android) }` still write the iOS
-     * catalog, and excluding Android still write Android's.
+     * *anywhere* is what let a logo that stops at Android still write the iOS
+     * catalog, and one that leaves Android out still write Android's.
      */
     internal val effectiveAndroidLogoInstall: Provider<Boolean>
         get() = logoFlowsTo(KitePlatform.ANDROID)

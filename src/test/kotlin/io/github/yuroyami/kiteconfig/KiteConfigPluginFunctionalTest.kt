@@ -2248,6 +2248,40 @@ class KiteConfigPluginFunctionalTest {
         )
     }
 
+    /** An ordinary build and kiteCheck give the same answer about a Linux name, for the formats in use. */
+    @Test
+    fun `a Linux package name jpackage refuses fails the build and kiteCheck only when a deb is built`() {
+        fun project(format: String) {
+            write("settings.gradle.kts", settingsWithSharedAndDesktop(":desktopApp"))
+            write("build.gradle.kts", desktopRootBuild(body = "desktop { linuxPackageName = \"Bad Name\" }"))
+            write("shared/build.gradle.kts", sharedJvmModule())
+            write(
+                "desktopApp/build.gradle.kts",
+                """
+                ${composeModulePlugins()}
+                compose.desktop {
+                    application {
+                        mainClass = "MainKt"
+                        nativeDistributions {
+                            targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.$format)
+                        }
+                    }
+                }
+                """.trimIndent(),
+            )
+        }
+
+        project("Deb")
+        val build = runAndFail("help")
+        assertTrue(build.output.contains("desktop { linuxPackageName }"), build.output)
+        val refused = runAndFail("kiteCheck")
+        assertTrue(refused.output.contains("[FAIL] KTCNFG086"), refused.output)
+
+        project("Dmg")
+        run("help")
+        assertTrue(run("kiteCheck").output.contains("[PASS] KTCNFG086"))
+    }
+
 
     /**
      * The hard configuration failure above used to sit before the resilient-diagnostic

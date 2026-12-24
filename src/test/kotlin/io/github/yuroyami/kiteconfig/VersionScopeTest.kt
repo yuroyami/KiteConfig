@@ -71,6 +71,20 @@ class VersionScopeTest {
         assertEquals("7", e.effectiveIosBuildNumber.get())
     }
 
+    @Test
+    fun `a scheme that drops a later version is named with the version and the code`() {
+        val e = ext()
+        e.version.set("1.9.3")
+        assertEquals(emptyList<String>(), versionCodeDrops(e))
+
+        // The major version is missing from the number, so 2.0.0 falls behind 1.9.3.
+        e.version { scheme { v -> (100 * v.minor + v.patch + 1).toString() } }
+        assertEquals(listOf("2.0.0 gets 1"), versionCodeDrops(e))
+
+        e.android.version { buildNumber.set("555") }
+        assertEquals(emptyList<String>(), versionCodeDrops(e))
+    }
+
     /** Apple keeps the shown version and the build number in separate fields. */
     @Test
     fun `an iOS version override changes the marketing version only`() {

@@ -198,12 +198,12 @@ internal abstract class GenerateAndroidSplashTask : DefaultTask() {
         if (name.isEmpty()) {
             throw GradleException(
                 "[kiteConfig] The Android splash needs the theme it inherits. Set " +
-                    "splash { android { theme = \"AppTheme\" } } to the theme your manifest already names.",
+                    "android { splash { theme = \"AppTheme\" } } to the theme your manifest already names.",
             )
         }
         if (!ANDROID_STYLE_PARENT.matches(name)) {
             throw GradleException(
-                "[kiteConfig] splash { android { theme } } \"${diagnosticSafeText(name, 120)}\" is not a style " +
+                "[kiteConfig] android { splash { theme } } \"${diagnosticSafeText(name, 120)}\" is not a style " +
                     "name. Write it the way your manifest spells it, for example \"AppTheme\" or \"Theme.MyApp\".",
             )
         }

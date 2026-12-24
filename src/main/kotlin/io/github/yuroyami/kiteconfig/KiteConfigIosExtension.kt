@@ -42,7 +42,7 @@ import org.gradle.api.provider.Property
  * Apple splits what Android keeps in one place. Getting them confused is the
  * usual cause of a rejected TestFlight upload.
  *
- * Both are set in the version topic's `ios { }` corner, not here.
+ * Both are set here, or come from the shared `version`.
  *
  * | Field | Set with | Xcode setting | Who sees it | Rule |
  * |---|---|---|---|---|
@@ -50,7 +50,7 @@ import org.gradle.api.provider.Property
  * | Build number | `ios { version { buildNumber } }`, else the scheme | `CURRENT_PROJECT_VERSION` | TestFlight testers | must be new for each upload of the same version |
  *
  * So a re-upload of `1.4.0` keeps the marketing version and needs a fresh build
- * number. Turn `ios { version { rebuild } }` rather than inventing a
+ * number. Raise `ios { version { rebuild } }` rather than inventing a
  * version nobody shipped.
  *
  * ## What this block does and does not touch
@@ -60,10 +60,8 @@ import org.gradle.api.provider.Property
  * | Bundle id, marketing version, build number | yes, by an explicit `kiteApplyIos` run |
  * | [pbxproj], [podfile], [infoPlist], [appDirectory], [appIconDirectory] | no, they say where to look |
  *
- * Those three are declared elsewhere: the bundle id in `ios { appId { suffix } }`,
- * and both version fields in the version topic's `ios { }` corner.
+ * iOS is part of the plan unless `skip(ios)` or `only(...)` leaves it out.
  *
- * @see KiteConfigIosSyncExtension for the gate that authorizes those writes.
  * @see KiteConfigAndroidExtension for the Android half of the same identity.
  * @see KiteVersionScope for the scheme every platform shares.
  */

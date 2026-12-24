@@ -2,6 +2,8 @@ package io.github.yuroyami.kiteconfig
 
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.PbxConfigurationOverride
+import io.github.yuroyami.kiteconfig.core.PbxprojResult
+import io.github.yuroyami.kiteconfig.core.PlistSanitizeResult
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.deriveLinuxPackageName
 import io.github.yuroyami.kiteconfig.core.deriveUpgradeUuid
@@ -14,16 +16,15 @@ import io.github.yuroyami.kiteconfig.core.readUtf8SnapshotStrict
 import io.github.yuroyami.kiteconfig.core.rewritePbxproj
 import io.github.yuroyami.kiteconfig.core.validateAppleBundleId
 import io.github.yuroyami.kiteconfig.core.validateDesktopPackageVersion
+import io.github.yuroyami.kiteconfig.core.validateLinuxPackageName
 import io.github.yuroyami.kiteconfig.core.validateUniversalAppIconDeploymentTarget
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.util.Locale
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.StringReader
-import java.net.URI
 
 /** Stable severity used by human- and machine-readable kiteconfig diagnostic reports. */
 internal enum class KiteConfigDiagnosticSeverity {
@@ -46,87 +47,6 @@ internal data class KiteConfigDiagnostic(
     val location: String? = null,
     val expected: String? = null,
     val actual: String? = null,
-)
-
-/** Immutable input to the read-only diagnostic engine. */
-internal data class KiteConfigDiagnosticContext(
-    /**
-     * Everything the model validator refused.
-     *
-     * The same layer an ordinary build runs, so the strict check can no longer
-     * pass a configuration the build rejects.
-     */
-    val modelFindings: List<String> = emptyList(),
-    val propagateAppName: Boolean = true,
-    val appName: String? = null,
-    val propagateBundleId: Boolean = true,
-    val iosBundleId: String? = null,
-    val propagateVersion: Boolean = true,
-    val versionName: String? = null,
-    val hasVersionCodeOverride: Boolean = false,
-    val resolvedVersionCode: Int? = null,
-    val propagateLocaleList: Boolean = true,
-    val locales: List<String> = emptyList(),
-    val filterAndroidResources: Boolean = false,
-    val syncIos: Boolean = false,
-    val sanitizeIosProject: Boolean = false,
-    val propagateLogo: Boolean = false,
-    val cleanupLegacyLogoArtifacts: Boolean = false,
-    val iosMarketingVersion: String? = null,
-    val iosBuildNumber: String? = null,
-    val usesNonExemptEncryption: Boolean? = null,
-    val proMotion120Hz: Boolean? = null,
-    val iosTargetNames: List<String> = emptyList(),
-    val androidApplicationProjects: List<String> = emptyList(),
-    val detectedAndroidApplicationProjects: List<String> = emptyList(),
-    val manifestFile: File? = null,
-    val androidManifestFiles: List<File> = emptyList(),
-    val infoPlistFile: File? = null,
-    /** True when the build script sets ios { infoPlist { path } }. A missing default file is no error. */
-    val infoPlistExplicit: Boolean = true,
-    /** True when the build script sets ios { pbxproj }. A missing default file is no error. */
-    val pbxprojExplicit: Boolean = true,
-    val pbxprojFile: File? = null,
-    val appiconsetDir: File? = null,
-    val androidResDir: File? = null,
-    val androidResDirs: List<File> = emptyList(),
-    val projectRootDir: File? = null,
-    val androidEmitMonochrome: Boolean = false,
-    val androidLogoInputFingerprint: String? = null,
-    val iosLogoInputFingerprint: String? = null,
-    val iosDeploymentTarget: String? = null,
-    val agpOnClasspath: Boolean = false,
-    val agpRequired: Boolean = false,
-    val activeAgpVersion: String? = null,
-    val kgpOnClasspath: Boolean = false,
-    val kgpRequired: Boolean = false,
-    val activeKgpVersion: String? = null,
-    val propagateDesktop: Boolean = false,
-    val desktopIconsExplicit: Boolean? = null,
-    val composeOnClasspath: Boolean = false,
-    val composeRequired: Boolean = false,
-    val activeComposeVersion: String? = null,
-    val desktopApplicationProjects: List<String> = emptyList(),
-    val detectedDesktopApplicationProjects: List<String> = emptyList(),
-    val appId: String? = null,
-    val desktopBundleId: String? = null,
-    val desktopLinuxPackageName: String? = null,
-    val desktopDeriveUpgradeUuid: Boolean = false,
-    val splashAndroid: Boolean = false,
-    val splashDesktop: Boolean = false,
-    val splashIosArmed: Boolean = false,
-    val splashIos: Boolean = false,
-    val splashThemeSet: Boolean = false,
-    val androidManifestTheme: String? = null,
-    val versionGuardsIgnored: Boolean = false,
-    val autoRewrites: Boolean = false,
-    val iosDebugConfigurations: List<String> = emptyList(),
-    val iosDebugBundleId: String? = null,
-    val iosDebugAppName: String? = null,
-    val iosDebugAppIconName: String? = null,
-    val propagateIosDebugLogo: Boolean = false,
-    val iosDebugAppiconsetDir: File? = null,
-    val iosDebugLogoInputFingerprint: String? = null,
 )
 
 /** Pure orchestration around guarded filesystem reads and fail-closed parsers. */
@@ -214,110 +134,69 @@ internal object KiteConfigDiagnosticEngine {
         return true
     }
 
-    /** The plist that Xcode reads, found the same way as in the apply tasks. */
-    private fun KiteConfigDiagnosticContext.sourceInfoPlist(): File? = infoPlistFile?.let {
-        chooseIosInfoPlist(it, infoPlistExplicit, pbxprojFile, iosTargetNames).file
-    }
-
-    /** KTCNFG090-092: splash delivery status and its two Android prerequisites. */
+    /** KTCNFG090-095: splash delivery, its two Android prerequisites, and when changes are applied. */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseSplash(context: KiteConfigDiagnosticContext) {
-        when {
-            !context.splashAndroid && !context.splashDesktop && !context.splashIosArmed -> add(
-                diagnostic("KTCNFG090", KiteConfigDiagnosticSeverity.SKIPPED, "Splash screen", "splash { } is not configured."),
+        if (!context.android.splash && !context.desktop.splash && !context.ios.splash) {
+            add(
+                diagnostic("KTCNFG090", KiteConfigDiagnosticSeverity.SKIPPED, "Splash screen", "splash { } is not enabled."),
             )
-            context.splashIos && diagnoseIosSplashPlist(context) -> Unit
-            else -> add(
+        } else if (!context.ios.splash || !diagnoseIosSplashPlist(context)) {
+            fun state(on: Boolean) = if (on) "on" else "off"
+            add(
                 diagnostic(
                     "KTCNFG090",
                     KiteConfigDiagnosticSeverity.PASS,
                     "Splash screen",
-                    buildString {
-                        append("android=").append(if (context.splashAndroid) "on" else "off")
-                        append(", desktop=").append(if (context.splashDesktop) "on" else "off")
-                        append(", ios=").append(
-                            when {
-                                context.splashIos -> "on"
-                                context.splashIosArmed -> "armed, waiting for autoApply"
-                                else -> "off"
-                            },
-                        )
-                    },
+                    "android=${state(context.android.splash)}, desktop=${state(context.desktop.splash)}, " +
+                        "ios=${state(context.ios.splash)}",
                 ),
             )
         }
-        if (context.splashAndroid && !context.splashThemeSet) {
+        if (context.android.splash && !context.splashThemeSet) {
             add(
                 diagnostic(
                     "KTCNFG091",
                     KiteConfigDiagnosticSeverity.ERROR,
                     "Splash Android theme",
-                    "splash { } flows to Android, but splash { android { theme } } is not set.",
-                    "Set it to your app theme name, for example android { theme = \"AppTheme\" }.",
+                    "splash { } flows to Android, but android { splash { theme } } is not set.",
+                    "Set it to your app theme name, for example android { splash { theme = \"AppTheme\" } }.",
                 ),
             )
         }
-        if (context.splashAndroid) {
-            val declared = context.androidManifestTheme
-            val overridden = !declared.isNullOrBlank() &&
-                declared != "\${kiteSplashTheme}" &&
-                declared != "@style/$ANDROID_SPLASH_STYLE"
-            add(
-                if (overridden) {
-                    diagnostic(
-                        "KTCNFG092",
-                        KiteConfigDiagnosticSeverity.WARNING,
-                        "Splash theme",
-                        "The manifest sets android:theme=\"$declared\" on <application>, and the " +
-                            "generated splash theme replaces it in the built app.",
-                        "Remove the android:theme line, or turn the splash off for Android with " +
-                            "android { splash { enabled = false } }.",
-                        expected = "@style/$ANDROID_SPLASH_STYLE",
-                        actual = declared,
-                    )
-                } else {
-                    diagnostic(
-                        "KTCNFG092",
-                        KiteConfigDiagnosticSeverity.PASS,
-                        "Splash theme",
-                        "The generated splash theme reaches <application> through the manifest overlay.",
-                    )
-                },
-            )
-        }
+        if (context.android.splash) diagnoseSplashTheme(context)
         if (context.autoRewrites) {
             add(
                 diagnostic(
                     "KTCNFG094",
-                    KiteConfigDiagnosticSeverity.WARNING,
+                    KiteConfigDiagnosticSeverity.PASS,
                     "Automatic application",
-                    "autoApply is on: ordinary builds apply the configured source changes.",
-                    "A checkout that has not been applied yet builds dirty once. " +
-                        "Turn it off to apply only when you run kiteApply.",
+                    "autoApply is on: ordinary builds apply the configured source changes. A checkout that has " +
+                        "not been applied yet builds dirty once. Turn it off to apply only when you run kiteApply.",
                 ),
             )
         }
         // Xcode reads project.pbxproj, Info.plist and the asset catalog when it
         // starts. Gradle runs inside that build, so what it writes is read by the
         // build after it. Nobody discovers this on their own from a passing build.
-        if (context.syncIos) {
+        // This is advice, not a defect, so it never stops a strict check.
+        if (context.syncIos && context.pbxprojFile?.isFile == true) {
             add(
                 diagnostic(
                     "KTCNFG095",
-                    KiteConfigDiagnosticSeverity.WARNING,
+                    KiteConfigDiagnosticSeverity.PASS,
                     "Xcode-driven builds",
                     if (context.autoRewrites) {
                         "A build you start from Xcode applies the iOS changes while it is already running, " +
-                            "so they show up in the next Xcode build, not this one."
+                            "so they show up in the next Xcode build, not this one. Sync Gradle in Android " +
+                            "Studio or IntelliJ first, or run ./gradlew kiteApplyIos."
                     } else {
-                        "autoApply is off, so a build you start from Xcode changes no iOS file at all."
+                        "autoApply is off, so a build you start from Xcode changes no iOS file at all. " +
+                            "Run ./gradlew kiteApplyIos before you build from Xcode."
                     },
-                    "With iOS autoApply enabled, sync Gradle in Android Studio or IntelliJ before building " +
-                        "from Xcode. Otherwise run ./gradlew kiteApplyIos first. Opening Xcode alone " +
-                        "does not run Gradle.",
                 ),
             )
         }
-        if (context.splashIos && !context.autoRewrites) {
+        if (context.ios.splash && !context.autoRewrites) {
             add(
                 diagnostic(
                     "KTCNFG093",
@@ -330,6 +209,51 @@ internal object KiteConfigDiagnosticEngine {
         }
     }
 
+    /** Reads the theme from the same manifests as KTCNFG001 to 003. A broken manifest is reported there. */
+    private fun MutableList<KiteConfigDiagnostic>.diagnoseSplashTheme(context: KiteConfigDiagnosticContext) {
+        val overridden = context.androidManifestFiles.mapNotNull { manifest ->
+            val declared = manifestText(context, manifest)?.let(::androidManifestApplicationTheme)
+            if (declared == null || declared == "\${kiteSplashTheme}" || declared == "@style/$ANDROID_SPLASH_STYLE") {
+                null
+            } else {
+                manifest to declared
+            }
+        }
+        overridden.forEach { (manifest, declared) ->
+            add(
+                diagnostic(
+                    "KTCNFG092",
+                    KiteConfigDiagnosticSeverity.WARNING,
+                    "Splash theme",
+                    "The manifest sets android:theme=\"$declared\" on <application>, and the " +
+                        "generated splash theme replaces it in the built app.",
+                    "Remove the android:theme line, or turn the splash off for Android with " +
+                        "android { splash { enabled = false } }.",
+                    location = manifest.path,
+                    expected = "@style/$ANDROID_SPLASH_STYLE",
+                    actual = declared,
+                ),
+            )
+        }
+        if (overridden.isEmpty()) {
+            add(
+                diagnostic(
+                    "KTCNFG092",
+                    KiteConfigDiagnosticSeverity.PASS,
+                    "Splash theme",
+                    "The generated splash theme reaches <application> through the manifest overlay.",
+                ),
+            )
+        }
+    }
+
+    private fun manifestText(context: KiteConfigDiagnosticContext, manifest: File): String? = runCatching {
+        val root = context.projectRootDir ?: return null
+        if (!OwnedOutputSafety.projectPathExists(manifest, root, "Android manifest")) return null
+        val bytes = OwnedOutputSafety.readProjectFileBounded(manifest, root, MAX_DIAGNOSTIC_TEXT_BYTES, "Android manifest")
+        String(bytes, StandardCharsets.UTF_8)
+    }.getOrNull()
+
     private fun MutableList<KiteConfigDiagnostic>.diagnoseDesktop(context: KiteConfigDiagnosticContext) {
         diagnoseDesktopIdentity(context)
         diagnoseDesktopIcons(context)
@@ -341,16 +265,23 @@ internal object KiteConfigDiagnosticEngine {
         diagnoseWindowsUpgradeCode(context)
     }
 
-    /** What gets written to Compose Desktop, gated on `desktop { }` being opened at all. */
+    /** Why no desktop value is written, or null when a desktop application receives them. */
+    private fun noDesktopReason(context: KiteConfigDiagnosticContext): String? = when {
+        !context.desktopEnabled -> "Desktop is not a selected platform."
+        !context.hasDesktopApplication -> "No Compose Desktop application was found."
+        else -> null
+    }
+
+    /** What gets written to Compose Desktop. */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseDesktopIdentity(context: KiteConfigDiagnosticContext) {
-        if (!context.propagateDesktop) {
-            add(diagnostic("KTCNFG080", KiteConfigDiagnosticSeverity.SKIPPED, "Desktop identity propagation", "desktop { } is not enabled."))
+        noDesktopReason(context)?.let { reason ->
+            add(diagnostic("KTCNFG080", KiteConfigDiagnosticSeverity.SKIPPED, "Desktop identity propagation", reason))
             return
         }
         val propagated = buildList {
-            if (context.propagateAppName && context.appName != null) add("packageName from appName")
-            if (context.propagateVersion && context.versionName != null) add("packageVersion and macOS build number from version")
-            if (context.propagateBundleId && context.desktopBundleId != null) add("macOS.bundleID from appId")
+            if (context.desktop.appName != null) add("packageName from appName")
+            if (context.desktop.version != null) add("packageVersion and macOS build number from version")
+            if (context.desktop.appId != null) add("macOS.bundleID from appId")
         }
         if (propagated.isEmpty()) {
             add(
@@ -358,9 +289,9 @@ internal object KiteConfigDiagnosticEngine {
                     "KTCNFG080",
                     KiteConfigDiagnosticSeverity.WARNING,
                     "Desktop identity propagation",
-                    "desktop { } is enabled, but appName, version, and appId are all unset, so no identity value " +
+                    "Desktop is selected, but no appName, version, or appId reaches it, so no identity value " +
                         "is written to Compose Desktop.",
-                    "Set appName, version, and appId at the kiteConfig { } root, or remove desktop { }.",
+                    "Set appName, version, and appId at the kiteConfig { } root or in desktop { }, or use skip(desktop).",
                 ),
             )
         } else {
@@ -369,29 +300,19 @@ internal object KiteConfigDiagnosticEngine {
                     "KTCNFG080",
                     KiteConfigDiagnosticSeverity.PASS,
                     "Desktop identity propagation",
-                    "desktop { } writes: ${propagated.joinToString("; ")}.",
+                    "KiteConfig writes to Compose Desktop: ${propagated.joinToString("; ")}.",
                 ),
             )
         }
     }
 
-    /**
-     * The one check that carries real weight. `desktop { icons = true }` with no
-     * usable `logo { }` is a hard configuration failure that runs after the
-     * resilient-diagnostic early return, so a real build fails but kiteDoctor
-     * would otherwise stay silent about it. This mirrors that exact condition,
-     * regardless of whether desktop { } itself is enabled.
-     */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseDesktopIcons(context: KiteConfigDiagnosticContext) {
-        when {
-            context.desktopIconsExplicit == false -> add(
-                diagnostic("KTCNFG081", KiteConfigDiagnosticSeverity.SKIPPED, "Desktop app icons", "logo { } is absent or skips desktop; icon generation is off."),
-            )
-            !context.propagateDesktop -> add(
-                diagnostic("KTCNFG081", KiteConfigDiagnosticSeverity.SKIPPED, "Desktop app icons", "desktop { } is not enabled."),
-            )
-
-            else -> add(
+        val off = noDesktopReason(context)
+            ?: "No logo { } art reaches desktop, so icon generation is off.".takeIf { !context.desktop.logo }
+        if (off != null) {
+            add(diagnostic("KTCNFG081", KiteConfigDiagnosticSeverity.SKIPPED, "Desktop app icons", off))
+        } else {
+            add(
                 diagnostic(
                     "KTCNFG081",
                     KiteConfigDiagnosticSeverity.PASS,
@@ -457,8 +378,8 @@ internal object KiteConfigDiagnosticEngine {
 
     /** Mirrors KTCNFG070 (Android application selection) for `modules { desktopApps }`. */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseDesktopApplicationSelection(context: KiteConfigDiagnosticContext) {
-        if (!context.propagateDesktop) {
-            add(diagnostic("KTCNFG083", KiteConfigDiagnosticSeverity.SKIPPED, "Desktop application selection", "desktop { } is not enabled."))
+        if (!context.desktopEnabled) {
+            add(diagnostic("KTCNFG083", KiteConfigDiagnosticSeverity.SKIPPED, "Desktop application selection", "Desktop is not a selected platform."))
             return
         }
         val selected = context.desktopApplicationProjects
@@ -541,14 +462,15 @@ internal object KiteConfigDiagnosticEngine {
 
     /** The bundle ID gets the same treatment as version: checked before Compose sees it. */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseDesktopBundleId(context: KiteConfigDiagnosticContext) {
-        val raw = context.desktopBundleId
-        if (!context.propagateDesktop || !context.propagateBundleId || raw == null) {
+        val raw = context.desktop.appId
+        val off = noDesktopReason(context)
+        if (off != null || raw == null) {
             add(
                 diagnostic(
                     "KTCNFG084",
                     KiteConfigDiagnosticSeverity.SKIPPED,
                     "Desktop bundle identifier",
-                    "desktop { } is not enabled, bundle-id propagation is disabled, or appId is unset.",
+                    off ?: "No appId reaches desktop.",
                 ),
             )
             return
@@ -572,7 +494,7 @@ internal object KiteConfigDiagnosticEngine {
                         "Desktop bundle identifier",
                         diagnosticExceptionSummary(failure),
                         "Use reverse-DNS segments containing letters, digits, or hyphens, for appId and " +
-                            "desktop { idSuffix } together.",
+                            "desktop { appId { suffix } } together.",
                         actual = diagnosticSafeText(raw, 255),
                     ),
                 )
@@ -582,30 +504,27 @@ internal object KiteConfigDiagnosticEngine {
 
     /**
      * Windows is the only real failure mode, and only when Msi or Exe is an
-     * enabled target format, which this read-only diagnostic cannot see. A numeric
-     * version that would exceed the cap is reported as a warning rather than an
-     * error, so kiteCheck does not fail CI over a format the project may
-     * never enable.
+     * enabled target format. When the formats cannot be read, a version over the
+     * cap is a warning, so kiteCheck does not fail CI over a format the project
+     * may never enable.
      */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseDesktopPackageVersion(context: KiteConfigDiagnosticContext) {
-        val version = context.versionName
-        if (!context.propagateDesktop || !context.propagateVersion || version == null) {
+        val version = context.desktop.version
+        val off = noDesktopReason(context)
+        if (off != null || version == null) {
             add(
                 diagnostic(
                     "KTCNFG085",
                     KiteConfigDiagnosticSeverity.SKIPPED,
                     "Desktop package version",
-                    "desktop { } is not enabled, version propagation is disabled, or version is unset.",
+                    off ?: "No version reaches desktop.",
                 ),
             )
             return
         }
         // No pre-filter here: a present-but-unparseable component (non-numeric or
-        // Int-overflowing) must reach validateDesktopPackageVersion and warn, the
-        // same as an over-cap component. It already fails closed on those and only
-        // defaults an ABSENT component to 0; short-circuiting to PASS here for any
-        // input the filter did not recognize contradicted that and hid a real build
-        // failure behind a passing doctor check.
+        // Int-overflowing) must reach validateDesktopPackageVersion and be reported, the
+        // same as an over-cap component. It only defaults an ABSENT component to 0.
         runCatching { validateDesktopPackageVersion(version, setOf("Msi", "Exe")) }.fold(
             onSuccess = {
                 add(
@@ -619,77 +538,111 @@ internal object KiteConfigDiagnosticEngine {
             },
             onFailure = { failure ->
                 add(
-                    diagnostic(
-                        "KTCNFG085",
-                        KiteConfigDiagnosticSeverity.WARNING,
-                        "Desktop package version",
-                        diagnosticExceptionSummary(failure),
-                        "This only fails the real build when Msi or Exe is an enabled desktop target format, " +
-                            "which kiteDoctor cannot see; lower the offending version component or confirm " +
-                            "those formats stay disabled.",
+                    formatFinding(
+                        context,
+                        formats = setOf("Msi", "Exe"),
+                        id = "KTCNFG085",
+                        title = "Desktop package version",
+                        detail = diagnosticExceptionSummary(failure),
+                        remediation = "Lower the version component, or remove Msi and Exe from targetFormats.",
                     ),
                 )
             },
         )
     }
 
-    /** Debian names must be lowercase and start with an alphanumeric; an explicit override always wins. */
+    /**
+     * A problem that only matters to some installer [formats]: an error when the project builds one of
+     * them, no problem when it builds none, and a warning when the formats could not be read.
+     */
+    private fun formatFinding(
+        context: KiteConfigDiagnosticContext,
+        formats: Set<String>,
+        id: String,
+        title: String,
+        detail: String,
+        remediation: String,
+    ): KiteConfigDiagnostic {
+        val names = formats.joinToString(" and ")
+        val enabled = context.desktopFormats
+        return when {
+            enabled == null -> diagnostic(
+                id,
+                KiteConfigDiagnosticSeverity.WARNING,
+                title,
+                detail,
+                "This only fails a build that enables $names, and the target formats could not be read here. $remediation",
+            )
+            enabled.any(formats::contains) -> diagnostic(id, KiteConfigDiagnosticSeverity.ERROR, title, detail, remediation)
+            else -> diagnostic(
+                id,
+                KiteConfigDiagnosticSeverity.PASS,
+                title,
+                "Not used: no desktop application builds $names. It would not work there: $detail",
+            )
+        }
+    }
+
+    /** The Linux package name, by the rule of the tool that builds the .deb file. */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseDesktopLinuxPackageName(context: KiteConfigDiagnosticContext) {
-        val appName = context.appName
-        if (!context.propagateDesktop || !context.propagateAppName || appName == null) {
+        // A name in the Compose block of the module wins over the kiteConfig block.
+        val explicit = context.desktopModuleLinuxPackageNames.firstOrNull { runCatching { validateLinuxPackageName(it) }.isFailure }
+            ?: context.desktopModuleLinuxPackageNames.firstOrNull()
+            ?: context.desktopLinuxPackageName
+        val appName = context.desktop.appName
+        val off = noDesktopReason(context)
+        if (off != null || (explicit == null && appName == null)) {
             add(
                 diagnostic(
                     "KTCNFG086",
                     KiteConfigDiagnosticSeverity.SKIPPED,
                     "Desktop Linux package name",
-                    "desktop { } is not enabled, app-name propagation is disabled, or appName is unset.",
+                    off ?: "No appName reaches desktop.",
                 ),
             )
             return
         }
-        val explicit = context.desktopLinuxPackageName
-        if (explicit != null) {
-            add(
-                diagnostic(
-                    "KTCNFG086",
-                    KiteConfigDiagnosticSeverity.PASS,
-                    "Desktop Linux package name",
-                    "desktop { linuxPackageName } is set explicitly to \"$explicit\"; no derivation is needed.",
-                ),
-            )
+        fun problem(formats: Set<String>, failure: Throwable) = add(
+            formatFinding(
+                context,
+                formats = formats,
+                id = "KTCNFG086",
+                title = "Desktop Linux package name",
+                detail = diagnosticExceptionSummary(failure),
+                remediation = "Set desktop { linuxPackageName } to a legal name.",
+            ),
+        )
+        val name = explicit ?: runCatching { deriveLinuxPackageName(appName.orEmpty()) }.getOrElse { failure ->
+            problem(setOf("Deb", "Rpm"), failure)
             return
         }
-        runCatching { deriveLinuxPackageName(appName) }.fold(
-            onSuccess = { slug ->
+        runCatching { validateLinuxPackageName(name) }.fold(
+            onSuccess = {
                 add(
                     diagnostic(
                         "KTCNFG086",
                         KiteConfigDiagnosticSeverity.PASS,
                         "Desktop Linux package name",
-                        "appName derives to the Debian-legal package name \"$slug\" when Deb or Rpm is enabled.",
+                        if (explicit != null) {
+                            "The Linux package name is \"$name\", which jpackage accepts."
+                        } else {
+                            "appName derives to the package name \"$name\" when Deb or Rpm is enabled."
+                        },
                     ),
                 )
             },
-            onFailure = { failure ->
-                add(
-                    diagnostic(
-                        "KTCNFG086",
-                        KiteConfigDiagnosticSeverity.ERROR,
-                        "Desktop Linux package name",
-                        diagnosticExceptionSummary(failure),
-                        "Set desktop { linuxPackageName } explicitly.",
-                    ),
-                )
-            },
+            // jpackage lets the name of an .rpm file be freer.
+            onFailure = { failure -> problem(setOf("Deb"), failure) },
         )
     }
 
     /** kiteDoctor always prints the resolved UUID, whether derived or not, so it can be checked before release. */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseWindowsUpgradeCode(context: KiteConfigDiagnosticContext) {
-        val appId = context.appId
+        val appId = context.desktop.appId
+        val off = noDesktopReason(context)
         when {
-            !context.propagateDesktop -> add(
-                diagnostic("KTCNFG087", KiteConfigDiagnosticSeverity.SKIPPED, "Windows upgrade code", "desktop { } is not enabled."),
+            off != null -> add(
+                diagnostic("KTCNFG087", KiteConfigDiagnosticSeverity.SKIPPED, "Windows upgrade code", off),
             )
             !context.desktopDeriveUpgradeUuid -> add(
                 diagnostic(
@@ -701,12 +654,12 @@ internal object KiteConfigDiagnosticEngine {
                         "if the app is renamed.",
                 ),
             )
-            !context.propagateBundleId || appId == null -> add(
+            appId == null -> add(
                 diagnostic(
                     "KTCNFG087",
                     KiteConfigDiagnosticSeverity.SKIPPED,
                     "Windows upgrade code",
-                    "desktop { deriveUpgradeUuid } is enabled, but bundle-id propagation is disabled or appId is unset.",
+                    "desktop { deriveUpgradeUuid } is enabled, but no appId reaches desktop.",
                 ),
             )
             else -> add(
@@ -727,13 +680,7 @@ internal object KiteConfigDiagnosticEngine {
         val selected = context.androidApplicationProjects
         if (selected.isEmpty()) {
             val detected = context.detectedAndroidApplicationProjects.distinct().sorted()
-            val needsSelection =
-                (context.propagateAppName && context.appName != null) ||
-                    (context.propagateBundleId && context.iosBundleId != null) ||
-                    (context.propagateVersion &&
-                        (context.versionName != null || context.hasVersionCodeOverride)) ||
-                    context.filterAndroidResources || context.propagateLogo ||
-                    context.cleanupLegacyLogoArtifacts
+            val needsSelection = context.androidSelectionNeeded || context.android.logo
             if (needsSelection && detected.size > 1) {
                 add(
                     diagnostic(
@@ -789,10 +736,10 @@ internal object KiteConfigDiagnosticEngine {
                         unknown.joinToString { renderSelector(it) },
                 )
             }
-            if (selected.distinct().size > 1 && context.propagateBundleId && context.iosBundleId != null) {
-                add("one propagated bundle identifier cannot be assigned to multiple Android applications")
+            if (selected.distinct().size > 1 && context.android.appId != null) {
+                add("one application identifier cannot be assigned to multiple Android applications")
             }
-            if (selected.distinct().size > 1 && (context.propagateLogo || context.cleanupLegacyLogoArtifacts)) {
+            if (selected.distinct().size > 1 && context.android.logo) {
                 add("logo installation and legacy-logo cleanup require at most one effective Android application")
             }
         }
@@ -855,7 +802,7 @@ internal object KiteConfigDiagnosticEngine {
             if (duplicates.isNotEmpty()) {
                 add("duplicate target name(s): ${duplicates.joinToString { renderSelector(it) }}")
             }
-            if (selected.distinct().size > 1 && context.propagateBundleId && context.iosBundleId != null) {
+            if (selected.distinct().size > 1 && context.ios.appId != null) {
                 add("one propagated bundle identifier cannot be assigned to multiple iOS application targets")
             }
         }
@@ -882,14 +829,14 @@ internal object KiteConfigDiagnosticEngine {
     }
 
     private fun MutableList<KiteConfigDiagnostic>.diagnoseIosAppName(context: KiteConfigDiagnosticContext) {
-        val name = context.appName
+        val name = context.ios.appName
         when {
-            !context.syncIos || !context.propagateAppName || name == null -> add(
+            !context.syncIos || name == null -> add(
                 diagnostic(
                     "KTCNFG012",
                     KiteConfigDiagnosticSeverity.SKIPPED,
                     "Apple bundle name",
-                    "Apple app-name propagation is disabled or appName is unset.",
+                    "No appName reaches iOS.",
                 ),
             )
             name.length >= 16 -> add(
@@ -898,7 +845,7 @@ internal object KiteConfigDiagnosticEngine {
                     KiteConfigDiagnosticSeverity.WARNING,
                     "Apple bundle name",
                     "appName has ${name.length} characters; Apple recommends CFBundleName contain fewer than 16.",
-                    "Use a shorter cross-platform appName, or disable app-name propagation and configure Apple product/display names per target.",
+                    "Set a shorter name for iOS with ios { appName }, or use a shorter shared appName.",
                 ),
             )
             else -> add(
@@ -913,12 +860,15 @@ internal object KiteConfigDiagnosticEngine {
     }
 
     private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidManifest(context: KiteConfigDiagnosticContext) {
-        if (!context.propagateAppName || context.appName == null) {
-            add(diagnostic("KTCNFG001", KiteConfigDiagnosticSeverity.SKIPPED, "Android manifest", "App-name propagation is disabled or appName is unset."))
+        if (context.android.appName == null) {
+            add(diagnostic("KTCNFG001", KiteConfigDiagnosticSeverity.SKIPPED, "Android manifest", "No appName reaches Android."))
             return
         }
-        val manifests = context.androidManifestFiles.ifEmpty { listOfNotNull(context.manifestFile) }
-        if (manifests.isEmpty()) return
+        val manifests = context.androidManifestFiles
+        if (manifests.isEmpty()) {
+            add(diagnostic("KTCNFG001", KiteConfigDiagnosticSeverity.SKIPPED, "Android manifest", "No Android application was found."))
+            return
+        }
         manifests.forEach { manifest -> diagnoseAndroidManifestFile(context, manifest) }
     }
 
@@ -964,7 +914,7 @@ internal object KiteConfigDiagnosticEngine {
                     "Remove the android:label line, or stop appName from reaching Android with " +
                         "android { appName { enabled = false } }.",
                     location = manifest.path,
-                    expected = context.appName,
+                    expected = context.android.appName,
                     actual = label,
                 ),
             )
@@ -974,18 +924,18 @@ internal object KiteConfigDiagnosticEngine {
     private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidLauncherIconReferences(
         context: KiteConfigDiagnosticContext,
     ) {
-        if (!context.propagateLogo) {
+        if (!context.android.logo) {
             add(
                 diagnostic(
                     "KTCNFG003",
                     KiteConfigDiagnosticSeverity.SKIPPED,
                     "Android launcher icon references",
-                    "Logo propagation is disabled.",
+                    "No logo reaches Android.",
                 ),
             )
             return
         }
-        val manifests = context.androidManifestFiles.ifEmpty { listOfNotNull(context.manifestFile) }
+        val manifests = context.androidManifestFiles
         if (manifests.isEmpty()) {
             add(
                 diagnostic(
@@ -1121,20 +1071,11 @@ internal object KiteConfigDiagnosticEngine {
             return
         }
         val text = safeRead(context, plist, "KTCNFG011", "iOS Info.plist") ?: return
-        val facts = IosPlistFacts(
-            appName = context.propagateAppName && context.appName != null,
-            marketingVersion = context.propagateVersion && context.iosMarketingVersion != null,
-            buildNumber = context.propagateVersion && context.iosBuildNumber != null,
-            locales = if (context.propagateLocaleList) context.locales else emptyList(),
-            usesNonExemptEncryption = context.usesNonExemptEncryption,
-            proMotion120Hz = context.proMotion120Hz,
-        )
-        if (facts.isEmpty) {
-            add(diagnostic("KTCNFG011", KiteConfigDiagnosticSeverity.SKIPPED, "iOS Info.plist", "No source-plist key is configured for verification."))
-            return
-        }
-        val result = facts.applyTo(text)
+        val result = planInfoPlist(context, text)
         when {
+            result == null ->
+                add(diagnostic("KTCNFG011", KiteConfigDiagnosticSeverity.SKIPPED, "iOS Info.plist", "No source-plist key is configured for verification."))
+
             result.errors.isNotEmpty() -> add(
                 diagnostic(
                     "KTCNFG011",
@@ -1161,8 +1102,8 @@ internal object KiteConfigDiagnosticEngine {
                         "KTCNFG011",
                         KiteConfigDiagnosticSeverity.ERROR,
                         "iOS Info.plist",
-                        "The source plist is not synchronized; migration would ${changes.joinToString("; ")}.",
-                        "Review and run the explicit source-plist migration.",
+                        "The source plist does not carry the configured values; kiteApplyIos would ${changes.joinToString("; ")}.",
+                        "Review the plan with kitePlan, then run kiteApplyIos.",
                         location = plist.path,
                     ),
                 )
@@ -1179,51 +1120,47 @@ internal object KiteConfigDiagnosticEngine {
         }
     }
 
+    /**
+     * What kiteApplyIos would do to the managed keys of the source plist, or null when no key is managed.
+     *
+     * A managed key always takes the configured value, so there is no conflict to report.
+     */
+    fun planInfoPlist(context: KiteConfigDiagnosticContext, text: String): PlistSanitizeResult? {
+        val facts = IosPlistFacts(
+            appName = context.ios.appName != null,
+            marketingVersion = context.ios.version != null,
+            buildNumber = context.ios.buildNumber != null,
+            locales = canonicalIosLocales(context),
+            usesNonExemptEncryption = context.usesNonExemptEncryption,
+            proMotion120Hz = context.proMotion120Hz,
+        )
+        return if (facts.isEmpty) null else facts.applyTo(text)
+    }
+
+    /** The iOS tags as the apply task writes them. An illegal tag is reported by KTCNFG040. */
+    private fun canonicalIosLocales(context: KiteConfigDiagnosticContext): List<String> =
+        runCatching { canonicalizeLocales(context.ios.locales) }.getOrDefault(emptyList())
+
+    /** What kiteApplyIos would do to the Xcode project. Throws when the project cannot be rewritten at all. */
+    fun planPbxproj(context: KiteConfigDiagnosticContext, source: String): PbxprojResult = rewritePbxproj(
+        original = source,
+        marketingVersion = context.ios.version,
+        buildNumber = context.ios.buildNumber,
+        appName = context.ios.appName,
+        bundleId = context.ios.appId,
+        locales = canonicalIosLocales(context).takeIf { it.isNotEmpty() },
+        targetNames = context.iosTargetNames.toSet(),
+        appIconName = context.appiconsetDir?.takeIf { context.ios.logo }
+            ?.let { runCatching { iosAppIconCatalogName(it.name) }.getOrNull() },
+        configurationOverrides = debugConfigurationOverrides(context),
+    )
+
     private fun MutableList<KiteConfigDiagnostic>.diagnosePbxproj(context: KiteConfigDiagnosticContext) {
         if (!context.syncIos) {
             add(diagnostic("KTCNFG020", KiteConfigDiagnosticSeverity.SKIPPED, "iOS project", "iOS source synchronization is disabled."))
             return
         }
-        val appIconName = when {
-            !context.propagateLogo -> null
-            context.appiconsetDir == null -> {
-                add(
-                    diagnostic(
-                        "KTCNFG024",
-                        KiteConfigDiagnosticSeverity.ERROR,
-                        "Xcode AppIcon selection",
-                        "Logo propagation is enabled, but ios { appIconDirectory } is unset.",
-                        "Configure a named .appiconset directory and select that catalog in every application configuration.",
-                    ),
-                )
-                null
-            }
-            else -> runCatching { iosAppIconCatalogName(context.appiconsetDir.name) }.fold(
-                onSuccess = { name ->
-                    add(
-                        diagnostic(
-                            "KTCNFG024",
-                            KiteConfigDiagnosticSeverity.PASS,
-                            "Xcode AppIcon selection",
-                            "The configured catalog maps to ASSETCATALOG_COMPILER_APPICON_NAME=$name; selected-target alignment is checked with KTCNFG021.",
-                        ),
-                    )
-                    name
-                },
-                onFailure = { failure ->
-                    add(
-                        diagnostic(
-                            "KTCNFG024",
-                            KiteConfigDiagnosticSeverity.ERROR,
-                            "Xcode AppIcon selection",
-                            diagnosticExceptionSummary(failure),
-                            "Point ios { appIconDirectory } at a named .appiconset directory.",
-                        ),
-                    )
-                    null
-                },
-            )
-        }
+        if (context.ios.logo) diagnoseAppIconSelection(context)
         val pbxproj = context.pbxprojFile
         if (pbxproj != null && validIosTargetNames(context.iosTargetNames)) {
             val pbxprojExists = safeExists(context, pbxproj, "KTCNFG020", "iOS pbxproj")
@@ -1253,17 +1190,7 @@ internal object KiteConfigDiagnosticEngine {
                 val text = safeRead(context, pbxproj, "KTCNFG021", "iOS pbxproj")
                 val result = text?.let { source ->
                     runCatching {
-                        rewritePbxproj(
-                            original = source,
-                            marketingVersion = context.iosMarketingVersion.takeIf { context.propagateVersion },
-                            buildNumber = context.iosBuildNumber.takeIf { context.propagateVersion },
-                            appName = context.appName.takeIf { context.propagateAppName },
-                            bundleId = context.iosBundleId.takeIf { context.propagateBundleId },
-                            locales = context.locales.takeIf { context.propagateLocaleList && it.isNotEmpty() },
-                            targetNames = context.iosTargetNames.toSet(),
-                            appIconName = appIconName,
-                            configurationOverrides = debugConfigurationOverrides(context),
-                        )
+                        planPbxproj(context, source)
                     }.getOrElse { failure ->
                         add(ioFailure("KTCNFG021", "iOS pbxproj", pbxproj, failure))
                         null
@@ -1313,8 +1240,8 @@ internal object KiteConfigDiagnosticEngine {
             }
         }
 
-        if (!context.propagateLogo) {
-            add(diagnostic("KTCNFG022", KiteConfigDiagnosticSeverity.SKIPPED, "iOS app icon set", "Logo propagation is disabled."))
+        if (!context.ios.logo) {
+            add(diagnostic("KTCNFG022", KiteConfigDiagnosticSeverity.SKIPPED, "iOS app icon set", "No logo reaches iOS."))
             add(diagnostic("KTCNFG025", KiteConfigDiagnosticSeverity.SKIPPED, "iOS debug app icon set", "No debug icon reaches iOS."))
             return
         }
@@ -1362,12 +1289,51 @@ internal object KiteConfigDiagnosticEngine {
         }
     }
 
+    private fun MutableList<KiteConfigDiagnostic>.diagnoseAppIconSelection(context: KiteConfigDiagnosticContext) {
+        val catalog = context.appiconsetDir
+        if (catalog == null) {
+            add(
+                diagnostic(
+                    "KTCNFG024",
+                    KiteConfigDiagnosticSeverity.ERROR,
+                    "Xcode AppIcon selection",
+                    "A logo reaches iOS, but ios { appIconDirectory } is unset.",
+                    "Configure a named .appiconset directory and select that catalog in every application configuration.",
+                ),
+            )
+            return
+        }
+        runCatching { iosAppIconCatalogName(catalog.name) }.fold(
+            onSuccess = { name ->
+                add(
+                    diagnostic(
+                        "KTCNFG024",
+                        KiteConfigDiagnosticSeverity.PASS,
+                        "Xcode AppIcon selection",
+                        "The configured catalog maps to ASSETCATALOG_COMPILER_APPICON_NAME=$name; selected-target alignment is checked with KTCNFG021.",
+                    ),
+                )
+            },
+            onFailure = { failure ->
+                add(
+                    diagnostic(
+                        "KTCNFG024",
+                        KiteConfigDiagnosticSeverity.ERROR,
+                        "Xcode AppIcon selection",
+                        diagnosticExceptionSummary(failure),
+                        "Point ios { appIconDirectory } at a named .appiconset directory.",
+                    ),
+                )
+            },
+        )
+    }
+
     /** The same overrides the installer applies, so the doctor and the apply agree on each configuration. */
     private fun debugConfigurationOverrides(context: KiteConfigDiagnosticContext): Map<String, PbxConfigurationOverride> {
         val override = PbxConfigurationOverride(
-            appName = context.iosDebugAppName.takeIf { context.propagateAppName },
-            bundleId = context.iosDebugBundleId.takeIf { context.propagateBundleId },
-            appIconName = context.iosDebugAppIconName.takeIf { context.propagateLogo && context.propagateIosDebugLogo },
+            appName = context.iosDebugAppName.takeIf { context.ios.appName != null },
+            bundleId = context.iosDebugBundleId.takeIf { context.ios.appId != null },
+            appIconName = context.iosDebugAppIconName.takeIf { context.ios.logo && context.propagateIosDebugLogo },
         )
         if (override == PbxConfigurationOverride()) return emptyMap()
         return context.iosDebugConfigurations.associateWith { override }
@@ -1392,19 +1358,7 @@ internal object KiteConfigDiagnosticEngine {
                 add(diagnostic(id, KiteConfigDiagnosticSeverity.ERROR, title, "Project root is unavailable; ownership cannot be verified."))
                 return
             }
-            val problems = runCatching {
-                val identity = SyncIosLogoTask.catalogIdentity(projectRoot, icons)
-                val metadataBase = (icons.parentFile?.parentFile ?: icons.parentFile ?: icons)
-                    .resolve(".kiteconfig/$identity")
-                OwnedOutputSafety.inspectInstalledFiles(
-                    installationRoot = icons,
-                    manifestFile = metadataBase.resolve("owned-files-v1"),
-                    projectRoot = projectRoot,
-                    owner = identity,
-                    expectedRelativePaths = SyncIosLogoTask.OUTPUT_FILE_NAMES,
-                    expectedInputFingerprint = expectedFingerprint,
-                )
-            }.getOrElse { listOf(diagnosticExceptionSummary(it)) }
+            val problems = appIconProblems(projectRoot, icons, expectedFingerprint)
             if (problems.isEmpty()) {
                 add(diagnostic(id, KiteConfigDiagnosticSeverity.PASS, title, "Every expected AppIcon output is present and checksum-owned."))
             } else {
@@ -1432,23 +1386,51 @@ internal object KiteConfigDiagnosticEngine {
         }
     }
 
-    /**
- * Render [file] the way a report should: short and relative to the project when
- * it lives there. An absolute path pushes the rest of the finding off screen.
- */
-private fun KiteConfigDiagnosticContext.shortPath(file: java.io.File): String {
-    val root = projectRootDir?.toPath() ?: return file.path
-    return relativeDisplayPath(root, file.toPath())
-}
+    /** What is missing, changed or out of date in an installed AppIcon catalog. Empty when it is right. */
+    fun appIconProblems(projectRoot: File, icons: File, expectedFingerprint: String?): List<String> = runCatching {
+        val identity = SyncIosLogoTask.catalogIdentity(projectRoot, icons)
+        val metadataBase = (icons.parentFile?.parentFile ?: icons.parentFile ?: icons)
+            .resolve(".kiteconfig/$identity")
+        OwnedOutputSafety.inspectInstalledFiles(
+            installationRoot = icons,
+            manifestFile = metadataBase.resolve("owned-files-v1"),
+            projectRoot = projectRoot,
+            owner = identity,
+            expectedRelativePaths = SyncIosLogoTask.OUTPUT_FILE_NAMES,
+            expectedInputFingerprint = expectedFingerprint,
+        )
+    }.getOrElse { listOf(diagnosticExceptionSummary(it)) }
 
-private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: KiteConfigDiagnosticContext) {
-        if (!context.propagateLogo) {
-            add(diagnostic("KTCNFG030", KiteConfigDiagnosticSeverity.SKIPPED, "Android launcher icons", "Logo propagation is disabled."))
+    /** The same question for the launcher icons in [res]. */
+    fun androidIconProblems(context: KiteConfigDiagnosticContext, projectRoot: File, res: File): List<String> =
+        OwnedOutputSafety.inspectInstalledFiles(
+            installationRoot = res,
+            manifestFile = res.parentFile.resolve(".kiteconfig/android-logo-owned-files-v1"),
+            projectRoot = projectRoot,
+            owner = "android-logo",
+            expectedRelativePaths = if (context.androidEmitMonochrome) {
+                SyncAndroidLogoTask.OUTPUT_RELATIVE_PATHS
+            } else {
+                SyncAndroidLogoTask.OUTPUT_RELATIVE_PATHS.filterNot { it.startsWith("mipmap-anydpi-v33/") }
+            },
+            expectedInputFingerprint = context.androidLogoInputFingerprint,
+        )
+
+    /**
+     * Render [file] the way a report should: short and relative to the project when
+     * it lives there. An absolute path pushes the rest of the finding off screen.
+     */
+    private fun KiteConfigDiagnosticContext.shortPath(file: File): String {
+        val root = projectRootDir?.toPath() ?: return file.path
+        return relativeDisplayPath(root, file.toPath())
+    }
+
+    private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: KiteConfigDiagnosticContext) {
+        if (!context.android.logo) {
+            add(diagnostic("KTCNFG030", KiteConfigDiagnosticSeverity.SKIPPED, "Android launcher icons", "No logo reaches Android."))
             return
         }
-        val resourceDirectories = context.androidResDirs.ifEmpty { listOfNotNull(context.androidResDir) }
-        if (resourceDirectories.isEmpty()) return
-        resourceDirectories.forEach { res -> diagnoseAndroidIconDirectory(context, res) }
+        context.androidResDirs.forEach { res -> diagnoseAndroidIconDirectory(context, res) }
     }
 
     private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIconDirectory(
@@ -1473,19 +1455,7 @@ private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: Kite
             add(diagnostic("KTCNFG031", KiteConfigDiagnosticSeverity.ERROR, "Android launcher icons", "Project root is unavailable; ownership cannot be verified."))
             return
         }
-        val effectiveExpected = if (context.androidEmitMonochrome) {
-            SyncAndroidLogoTask.OUTPUT_RELATIVE_PATHS
-        } else {
-            SyncAndroidLogoTask.OUTPUT_RELATIVE_PATHS.filterNot { it.startsWith("mipmap-anydpi-v33/") }
-        }
-        val ownershipProblems = OwnedOutputSafety.inspectInstalledFiles(
-            installationRoot = res,
-            manifestFile = res.parentFile.resolve(".kiteconfig/android-logo-owned-files-v1"),
-            projectRoot = projectRoot,
-            owner = "android-logo",
-            expectedRelativePaths = effectiveExpected,
-            expectedInputFingerprint = context.androidLogoInputFingerprint,
-        )
+        val ownershipProblems = androidIconProblems(context, projectRoot, res)
         if (ownershipProblems.isNotEmpty()) {
             add(
                 diagnostic(
@@ -1513,11 +1483,28 @@ private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: Kite
     }
 
     private fun MutableList<KiteConfigDiagnostic>.diagnoseLocales(context: KiteConfigDiagnosticContext) {
-        if (!context.propagateLocaleList && !context.filterAndroidResources) {
-            add(diagnostic("KTCNFG040", KiteConfigDiagnosticSeverity.SKIPPED, "Locales", "Locale propagation is disabled."))
-            return
+        // Platforms usually share one list. A platform with its own list gets its own check.
+        val lists = listOf(context.android.locales, context.ios.locales, context.desktop.locales)
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (context.filterAndroidResources && context.android.locales.isEmpty()) {
+            add(
+                diagnostic(
+                    "KTCNFG040",
+                    KiteConfigDiagnosticSeverity.ERROR,
+                    "Locales",
+                    "Android resource filtering is enabled, but the canonical locale allow-list is empty.",
+                    "Configure locales explicitly or add a supported values-<locale> resource directory.",
+                ),
+            )
+        } else if (lists.isEmpty()) {
+            add(diagnostic("KTCNFG040", KiteConfigDiagnosticSeverity.SKIPPED, "Locales", "No locale tag reaches a platform."))
         }
-        val canonical = runCatching { canonicalizeLocales(context.locales) }.getOrElse { failure ->
+        lists.forEach { tags -> diagnoseLocaleTags(tags) }
+    }
+
+    private fun MutableList<KiteConfigDiagnostic>.diagnoseLocaleTags(tags: List<String>) {
+        val canonical = runCatching { canonicalizeLocales(tags) }.getOrElse { failure ->
             add(
                 diagnostic(
                     "KTCNFG040",
@@ -1529,24 +1516,15 @@ private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: Kite
             )
             return
         }
-        when {
-            context.filterAndroidResources && canonical.isEmpty() -> add(
-                diagnostic(
-                    "KTCNFG040",
-                    KiteConfigDiagnosticSeverity.ERROR,
-                    "Locales",
-                    "Android resource filtering is enabled, but the canonical locale allow-list is empty.",
-                    "Configure locales explicitly or add a supported values-<locale> resource directory.",
-                ),
-            )
-            context.locales.isEmpty() -> add(diagnostic("KTCNFG040", KiteConfigDiagnosticSeverity.PASS, "Locales", "No explicit locale allow-list is configured."))
-            canonical == context.locales -> add(diagnostic("KTCNFG040", KiteConfigDiagnosticSeverity.PASS, "Locales", "All locale tags are canonical and unique."))
-            else -> add(
+        if (canonical == tags) {
+            add(diagnostic("KTCNFG040", KiteConfigDiagnosticSeverity.PASS, "Locales", "All locale tags are canonical and unique."))
+        } else {
+            add(
                 diagnostic(
                     "KTCNFG040",
                     KiteConfigDiagnosticSeverity.WARNING,
                     "Locales",
-                    "Configured ${context.locales.joinToString()} canonicalizes to ${canonical.joinToString()}.",
+                    "Configured ${tags.joinToString()} canonicalizes to ${canonical.joinToString()}.",
                     "Store canonical BCP-47 tags in the kiteConfig { } DSL.",
                 ),
             )
@@ -1554,34 +1532,46 @@ private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: Kite
     }
 
     private fun MutableList<KiteConfigDiagnostic>.diagnoseVersion(context: KiteConfigDiagnosticContext) {
-        if (!context.propagateVersion || context.hasVersionCodeOverride) {
-            add(diagnostic("KTCNFG050", KiteConfigDiagnosticSeverity.SKIPPED, "Android versionCode", "Version propagation is disabled or an explicit override is configured."))
+        if (context.hasVersionCodeOverride) {
+            add(diagnostic("KTCNFG050", KiteConfigDiagnosticSeverity.SKIPPED, "Android versionCode", "android { version { buildNumber } } sets the versionCode, so none is derived."))
             return
         }
-        val version = context.versionName
+        val version = context.android.version
         if (version == null) {
-            add(diagnostic("KTCNFG050", KiteConfigDiagnosticSeverity.SKIPPED, "Android versionCode", "version is unset; identity values are optional until configured."))
+            add(diagnostic("KTCNFG050", KiteConfigDiagnosticSeverity.SKIPPED, "Android versionCode", "No version reaches Android."))
             return
         }
-        val resolved = context.resolvedVersionCode
-        if (resolved != null) {
-            add(
-                diagnostic(
-                    "KTCNFG050",
-                    KiteConfigDiagnosticSeverity.PASS,
-                    "Android versionCode",
-                    "$version derives monotonically to $resolved.",
-                ),
-            )
-        } else {
+        val resolved = context.android.buildNumber
+        if (resolved == null) {
             add(
                 diagnostic(
                     "KTCNFG050",
                     KiteConfigDiagnosticSeverity.ERROR,
                     "Android versionCode",
                     "No Android versionCode could be derived from version \"$version\".",
-                    "Use three numeric segments (x.y.z), supply version(\"x\") { formula { } }, " +
-                        "or set version(\"x\") { android { pin } }.",
+                    "Use three numeric segments (x.y.z), supply version { scheme { v -> ... } }, " +
+                        "or set android { version { buildNumber = \"...\" } }.",
+                ),
+            )
+        } else if (context.versionCodeDrops.isNotEmpty()) {
+            add(
+                diagnostic(
+                    "KTCNFG050",
+                    KiteConfigDiagnosticSeverity.WARNING,
+                    "Android versionCode",
+                    "$version derives to $resolved, but the code does not grow with the version: " +
+                        "${context.versionCodeDrops.joinToString()}.",
+                    "Google Play refuses a code that is not higher than the last one. Change version { scheme { v -> ... } } " +
+                        "so that a later version gets a higher number.",
+                ),
+            )
+        } else {
+            add(
+                diagnostic(
+                    "KTCNFG050",
+                    KiteConfigDiagnosticSeverity.PASS,
+                    "Android versionCode",
+                    "$version derives to $resolved.",
                 ),
             )
         }
@@ -1772,86 +1762,6 @@ private fun renderSelector(value: String): String = buildString {
     append('"')
 }
 
-internal object KiteConfigDiagnosticReports {
-    fun json(findings: List<KiteConfigDiagnostic>): String = buildString {
-        append("{\n  \"schemaVersion\": 1,\n  \"summary\": {")
-        KiteConfigDiagnosticSeverity.entries.forEachIndexed { index, severity ->
-            if (index > 0) append(',')
-            append("\n    \"").append(severity.name).append("\": ")
-                .append(findings.count { it.severity == severity })
-        }
-        append("\n  },\n  \"findings\": [")
-        findings.forEachIndexed { index, finding ->
-            if (index > 0) append(',')
-            append("\n    {\"id\": ").append(jsonString(finding.id))
-            append(", \"severity\": ").append(jsonString(finding.severity.name))
-            append(", \"title\": ").append(jsonString(finding.title))
-            append(", \"detail\": ").append(jsonString(finding.detail))
-            finding.remediation?.let { append(", \"remediation\": ").append(jsonString(it)) }
-            finding.location?.let { append(", \"location\": ").append(jsonString(it)) }
-            finding.expected?.let { append(", \"expected\": ").append(jsonString(it)) }
-            finding.actual?.let { append(", \"actual\": ").append(jsonString(it)) }
-            append('}')
-        }
-        append("\n  ]\n}\n")
-    }
-
-    fun sarif(findings: List<KiteConfigDiagnostic>, projectRoot: File? = null): String = buildString {
-        val rules = findings.distinctBy { it.id }.sortedBy { it.id }
-        append("{\n  \"version\": \"2.1.0\",\n  \"\$schema\": ")
-        append(jsonString("https://json.schemastore.org/sarif-2.1.0.json"))
-        append(",\n  \"runs\": [{\n    \"tool\": {\"driver\": {\"name\": \"kiteconfig\", \"rules\": [")
-        rules.forEachIndexed { index, rule ->
-            if (index > 0) append(',')
-            append("\n      {\"id\": ").append(jsonString(rule.id))
-            append(", \"shortDescription\": {\"text\": ").append(jsonString(rule.title)).append('}')
-            append('}')
-        }
-        append("\n    ]}},\n    \"results\": [")
-        findings.filter { it.severity == KiteConfigDiagnosticSeverity.WARNING || it.severity == KiteConfigDiagnosticSeverity.ERROR }
-            .forEachIndexed { index, finding ->
-                if (index > 0) append(',')
-                val level = if (finding.severity == KiteConfigDiagnosticSeverity.ERROR) "error" else "warning"
-                val message = finding.remediation?.let { "${finding.detail} Fix: $it" } ?: finding.detail
-                append("\n      {\"ruleId\": ").append(jsonString(finding.id))
-                append(", \"level\": ").append(jsonString(level))
-                append(", \"message\": {\"text\": ").append(jsonString(message)).append('}')
-                finding.location?.let { location ->
-                    append(", \"locations\": [{\"physicalLocation\": {\"artifactLocation\": {\"uri\": ")
-                    append(jsonString(sarifArtifactUri(location, projectRoot))).append("}}}]")
-                }
-                append('}')
-            }
-        append("\n    ]\n  }]\n}\n")
-    }
-}
-
-private fun sarifArtifactUri(location: String, projectRoot: File?): String {
-    val slashNormalized = location.replace('\\', '/')
-    return runCatching {
-        if (Regex("^[A-Za-z]:/").containsMatchIn(slashNormalized)) {
-            return@runCatching URI("file", "", "/$slashNormalized", null).toASCIIString()
-        }
-        val configured = java.nio.file.Path.of(location)
-        val root = projectRoot?.toPath()?.toAbsolutePath()?.normalize()
-        val resolved = when {
-            configured.isAbsolute -> configured.toAbsolutePath().normalize()
-            root != null -> root.resolve(configured).normalize()
-            else -> null
-        }
-        when {
-            resolved != null && root != null && resolved.startsWith(root) ->
-                URI(null, null, root.relativize(resolved).joinToString("/") { it.toString() }, null)
-                    .toASCIIString()
-
-            resolved != null && resolved.isAbsolute -> resolved.toUri().toASCIIString()
-            else -> URI(null, null, slashNormalized, null).toASCIIString()
-        }
-    }.getOrElse {
-        URI(null, null, diagnosticSafeText(slashNormalized), null).toASCIIString()
-    }
-}
-
 private fun diagnostic(
     id: String,
     severity: KiteConfigDiagnosticSeverity,
@@ -1937,27 +1847,3 @@ internal fun displayProjectPath(root: java.io.File, file: java.io.File): String 
         target.toString()
     }
 }.getOrElse { file.path }
-
-private fun jsonString(value: String): String = buildString(value.length + 2) {
-    append('"')
-    value.forEach { character ->
-        when (character) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\b' -> append("\\b")
-            '\u000c' -> append("\\f")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else -> if (
-                character.code < 0x20 || character.code in 0xD800..0xDFFF ||
-                character == '\u2028' || character == '\u2029'
-            ) {
-                append("\\u").append(character.code.toString(16).padStart(4, '0').lowercase(Locale.ROOT))
-            } else {
-                append(character)
-            }
-        }
-    }
-    append('"')
-}

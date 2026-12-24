@@ -42,7 +42,21 @@ internal enum class KiteConfigStyle(internal val code: String) {
 }
 
 /** How Gradle was asked to render the build log. */
-internal enum class ConsoleMode { PLAIN, RICH, AUTO }
+internal enum class ConsoleMode {
+    PLAIN,
+    RICH,
+    AUTO,
+    ;
+
+    companion object {
+        /** By name, because a newer Gradle adds modes that this plugin is not compiled against. */
+        fun of(gradleMode: String): ConsoleMode = when (gradleMode) {
+            "Plain" -> PLAIN
+            "Rich", "Verbose", "Colored" -> RICH
+            else -> AUTO
+        }
+    }
+}
 
 /**
  * Paints console text, or does not, depending on where the output is going.
@@ -112,28 +126,26 @@ internal fun relativeDisplayPath(root: Path, target: Path): String = runCatching
  * Decide whether this invocation may emit colour.
  *
  * Order matters. An explicit choice always wins, then the conventions a user
- * expects to be honoured, then what Gradle says about the console. The default
- * is off, because a stray escape code in a CI log is worse than a plain report.
+ * expects to be honoured, then what Gradle was asked for. The default is off. This
+ * code runs in the Gradle daemon, which has no terminal of its own and cannot see
+ * whether the user has one, and a stray escape code in a CI log is worse than a
+ * plain report.
  *
  * @param explicit `-Pkiteconfig.color`, or null when unset.
  * @param noColorEnv the `NO_COLOR` variable; any value, including empty, disables colour.
  * @param term the `TERM` variable; `dumb` disables colour.
- * @param terminalAttached whether a real console is attached, which is the only
- *   thing that can tell [ConsoleMode.AUTO] apart from a pipe.
  */
 internal fun resolveColorSupport(
     explicit: Boolean?,
     noColorEnv: String?,
     term: String?,
     console: ConsoleMode,
-    terminalAttached: Boolean,
 ): Boolean {
     explicit?.let { return it }
     if (noColorEnv != null) return false
     if (term.equals("dumb", ignoreCase = true)) return false
     return when (console) {
-        ConsoleMode.PLAIN -> false
+        ConsoleMode.PLAIN, ConsoleMode.AUTO -> false
         ConsoleMode.RICH -> true
-        ConsoleMode.AUTO -> terminalAttached
     }
 }

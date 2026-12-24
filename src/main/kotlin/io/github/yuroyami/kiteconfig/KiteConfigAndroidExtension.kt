@@ -20,7 +20,7 @@ import org.gradle.api.provider.Property
  *
  * Shared truth stays at root. This block holds only the Android SDK and NDK
  * levels. The identifier suffix lives in `android { appId { suffix } }`, and the
- * build-number dials live in `version("x") { android { } }`.
+ * build-number dials live in `android { version { } }`.
  *
  * The resolved application id is readable as `kiteConfig.androidApplicationId`:
  * the root `appId` joined with that android suffix. Read it to wire other build
@@ -41,19 +41,18 @@ import org.gradle.api.provider.Property
  *
  * ## Picking the right version-code dial
  *
- * Build numbers are not set here. They live in the version topic, in its
- * `android { }` corner:
+ * Build numbers live in the `version { }` block of this block:
  *
  * | You want | Set | Effect |
  * |---|---|---|
- * | The usual: one code per release | nothing | the shared formula applies |
- * | To re-upload the same app version | `version("x") { android { reupload } }` | bumps the low digits only |
- * | A different formula on Android only | `version("x") { android { formula { } } }` | replaces the shared formula here |
- * | One exact number, no formula | `version("x") { android { pin } }` | bypasses the formula entirely |
- * | To be told before Play rejects you | `version("x") { android { shipped } }` | fails the build if the code did not grow |
+ * | The usual: one code per release | nothing | the shared scheme applies |
+ * | To re-upload the same app version | `android { version { rebuild } }` | bumps the low digits only |
+ * | Another scheme on Android only | `android { version { scheme { } } }` | replaces the shared scheme here |
+ * | One exact number | `android { version { buildNumber } }` | the scheme is not used |
+ * | To be told before Play rejects you | `android { version { publishedBuildNumber } }` | fails the build if the code did not grow |
  *
- * @see KiteVersionScope.formula for the formula every platform shares.
- * @see KiteVersionScope.AndroidCorner for the Android build-number corner.
+ * @see KiteVersionScope for the scheme every platform shares.
+ * @see KitePlatformVersionScope for the build number of one platform.
  * @see KiteConfigIosExtension for the Apple half of the same identity.
  * @see KiteConfigModulesExtension.androidApps when more than one module is an application.
  */

@@ -10,6 +10,7 @@ import org.gradle.api.plugins.ExtensionAware
  * kiteConfig {
  *     web {
  *         ioWorker {
+ *             enabled = true
  *             targets("js")
  *         }
  *     }

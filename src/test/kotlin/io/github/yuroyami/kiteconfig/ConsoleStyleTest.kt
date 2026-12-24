@@ -93,13 +93,13 @@ class ConsoleStyleTest {
         assertTrue(
             resolveColorSupport(
                 explicit = true, noColorEnv = "1", term = "dumb",
-                console = ConsoleMode.PLAIN, terminalAttached = false,
+                console = ConsoleMode.PLAIN,
             ),
         )
         assertFalse(
             resolveColorSupport(
                 explicit = false, noColorEnv = null, term = "xterm-256color",
-                console = ConsoleMode.RICH, terminalAttached = true,
+                console = ConsoleMode.RICH,
             ),
         )
     }
@@ -109,13 +109,13 @@ class ConsoleStyleTest {
         assertFalse(
             resolveColorSupport(
                 explicit = null, noColorEnv = "", term = "xterm",
-                console = ConsoleMode.RICH, terminalAttached = true,
+                console = ConsoleMode.RICH,
             ),
         )
         assertFalse(
             resolveColorSupport(
                 explicit = null, noColorEnv = null, term = "dumb",
-                console = ConsoleMode.RICH, terminalAttached = true,
+                console = ConsoleMode.RICH,
             ),
         )
     }
@@ -123,21 +123,26 @@ class ConsoleStyleTest {
     @Test
     fun `plain console mode disables color and rich enables it`() {
         assertFalse(
-            resolveColorSupport(null, null, "xterm", ConsoleMode.PLAIN, terminalAttached = true),
+            resolveColorSupport(null, null, "xterm", ConsoleMode.PLAIN),
         )
         assertTrue(
-            resolveColorSupport(null, null, "xterm", ConsoleMode.RICH, terminalAttached = false),
+            resolveColorSupport(null, null, "xterm", ConsoleMode.RICH),
         )
     }
 
+    /** The daemon has no terminal and cannot see the one of the user, so it never guesses. */
     @Test
-    fun `auto mode colors only when a real terminal is attached`() {
-        assertTrue(
-            resolveColorSupport(null, null, "xterm", ConsoleMode.AUTO, terminalAttached = true),
-        )
-        // Piped output and CI logs land here, so nothing may inject escape codes.
-        assertFalse(
-            resolveColorSupport(null, null, "xterm", ConsoleMode.AUTO, terminalAttached = false),
-        )
+    fun `auto mode is plain because the daemon cannot see a terminal`() {
+        assertFalse(resolveColorSupport(null, null, "xterm-256color", ConsoleMode.AUTO))
+    }
+
+    @Test
+    fun `a console mode is read by name, so a mode of a newer Gradle works`() {
+        assertEquals(ConsoleMode.PLAIN, ConsoleMode.of("Plain"))
+        assertEquals(ConsoleMode.RICH, ConsoleMode.of("Rich"))
+        assertEquals(ConsoleMode.RICH, ConsoleMode.of("Verbose"))
+        assertEquals(ConsoleMode.RICH, ConsoleMode.of("Colored"))
+        assertEquals(ConsoleMode.AUTO, ConsoleMode.of("Auto"))
+        assertEquals(ConsoleMode.AUTO, ConsoleMode.of("Something new"))
     }
 }
