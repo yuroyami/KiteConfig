@@ -282,6 +282,9 @@ val pluginJarFile = tasks.named<Jar>("jar").flatMap { it.archiveFile }
 tasks.register<Test>("agpCompatibilityTest") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     description = "Runs real AGP floor/current consumer-build compatibility fixtures."
+    // TestKit starts each fixture daemon on the JVM of this test. Gradle 8.5 to 8.14 cannot
+    // run on the JDK 25 build toolchain, and JDK 21 is the newest that every fixture supports.
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
     testClassesDirs = testSourceSet.get().output.classesDirs
     classpath = testSourceSet.get().runtimeClasspath
     useJUnitPlatform {
