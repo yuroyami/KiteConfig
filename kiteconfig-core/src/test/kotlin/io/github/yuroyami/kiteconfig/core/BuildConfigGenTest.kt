@@ -47,6 +47,8 @@ class BuildConfigGenTest {
         assertThrows(IllegalArgumentException::class.java) { buildConfigFieldLine("Int", "1abc", "5") }
         assertThrows(IllegalArgumentException::class.java) { buildConfigFieldLine("Int", "object", "5") }
         assertThrows(IllegalArgumentException::class.java) { buildConfigFieldLine("Int", "_", "5") }
+        assertThrows(IllegalArgumentException::class.java) { buildConfigFieldLine("Int", "__", "5") }
+        assertThrows(IllegalArgumentException::class.java) { source(className = "___") }
         assertEquals("OK_1: Int = 5", buildConfigFieldLine("Int", "OK_1", "5"))
     }
 
@@ -120,6 +122,32 @@ class BuildConfigGenTest {
                 customFields = listOf("MIN_LONG: Long = -9223372036854775808L"),
             ).contains("public const val MIN_LONG: Long = Long.MIN_VALUE"),
         )
+    }
+
+    /** The same sources were compiled with Kotlin 2.4 and 2.5. */
+    @Test
+    fun `a name that hides a Kotlin type still gives source that compiles`() {
+        val string = source(className = "String", customFields = listOf("X: String = \"a\""))
+        assertTrue(string.contains("public const val X: kotlin.String = \"a\""), string)
+        assertTrue(string.contains("public const val appName: kotlin.String ="), string)
+        assertTrue(string.contains("public val locales: List<kotlin.String> ="), string)
+
+        val int = source(className = "Int", customFields = listOf("MIN: Int = Int.MIN_VALUE"))
+        assertTrue(int.contains("public const val versionCode: kotlin.Int = 1"), int)
+        assertTrue(int.contains("public const val MIN: kotlin.Int = -2147483647 - 1"), int)
+
+        val list = source(className = "List")
+        assertTrue(list.contains("public val locales: kotlin.collections.List<String> ="), list)
+
+        val fields = source(
+            customFields = listOf(
+                "Int: String = \"x\"", "Long: String = \"x\"",
+                "MIN: Int = Int.MIN_VALUE", "MIN_LONG: Long = Long.MIN_VALUE", "SMALL: Int = -1",
+            ),
+        )
+        assertTrue(fields.contains("public const val MIN: Int = -2147483647 - 1"), fields)
+        assertTrue(fields.contains("public const val MIN_LONG: Long = -9223372036854775807L - 1L"), fields)
+        assertTrue(fields.contains("public const val SMALL: Int = -1\n"), fields)
     }
 
     @Test

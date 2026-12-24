@@ -1,6 +1,7 @@
 package io.github.yuroyami.kiteconfig
 
 import io.github.yuroyami.kiteconfig.core.ANDROID_DENSITIES
+import io.github.yuroyami.kiteconfig.core.LARGEST_ANDROID_ICON
 import io.github.yuroyami.kiteconfig.core.LogoPngSnapshot
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.applyLogoOverlay
@@ -128,7 +129,8 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
             "Android logo output",
         )
         OwnedOutputSafety.requireInputOutsideOutput(fgFile, resDir, "logo { foreground }")
-        val fgSnapshot = decodeLogo(fgFile, "logo { foreground }")
+        val fgArt = decodeLogo(fgFile, "logo { foreground }")
+        val fgSnapshot = fgArt.snapshot
         val overlaySnapshot = overlayPng.asFile.orNull?.let { overlayFile ->
             if (!overlayFile.exists()) {
                 throw GradleException(
@@ -138,7 +140,7 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
                 )
             }
             OwnedOutputSafety.requireInputOutsideOutput(overlayFile, resDir, "logo { overlay }")
-            decodeLogo(overlayFile, "logo { overlay }")
+            decodeLogo(overlayFile, "logo { overlay }").snapshot
         }
         val fg = overlaySnapshot?.let { applyLogoOverlay(fgSnapshot.image, it.image) } ?: fgSnapshot.image
 
@@ -170,22 +172,22 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
             }
             OwnedOutputSafety.requireInputOutsideOutput(bgFile, resDir, "logo { background }")
             val decoded = decodeLogo(bgFile, "logo { background }")
-            bgSnapshot = decoded
-            if (decoded.image.width != decoded.image.height) {
-                logger.warn("[kiteConfig] logo { background } is not square (${decoded.image.width}×${decoded.image.height}), so it will be center-cropped to fill the canvas.")
+            bgSnapshot = decoded.snapshot
+            if (decoded.width != decoded.height) {
+                logger.warn("[kiteConfig] logo { background } is not square (${decoded.width}×${decoded.height}), so it will be center-cropped to fill the canvas.")
             }
             bgDescription = bgFile.name
-            decoded.image
+            decoded.snapshot.image
         }
 
-        if (fg.width != fg.height) {
-            logger.warn("[kiteConfig] logo { foreground } is not square (${fg.width}×${fg.height}), so it will be letterboxed inside the safe zone, preserving aspect ratio.")
+        if (fgArt.width != fgArt.height) {
+            logger.warn("[kiteConfig] logo { foreground } is not square (${fgArt.width}×${fgArt.height}), so it will be letterboxed inside the safe zone, preserving aspect ratio.")
         }
-        if (!fg.colorModel.hasAlpha()) {
+        if (!fgArt.hasAlpha) {
             logger.warn("[kiteConfig] logo { foreground } has no alpha channel, so it will fully cover the background. Use a PNG with transparency for proper layering.")
         }
-        if (fg.width < 432) {
-            logger.warn("[kiteConfig] logo { foreground } is ${fg.width}px wide. Use ≥432px (the xxxhdpi adaptive size) to avoid upscaling artifacts.")
+        if (fgArt.width < 432) {
+            logger.warn("[kiteConfig] logo { foreground } is ${fgArt.width}px wide. Use ≥432px (the xxxhdpi adaptive size) to avoid upscaling artifacts.")
         }
 
         val ratio = validateLogoSafeZoneRatio(safeZoneRatio.get())
@@ -265,8 +267,17 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
         logger.lifecycle("[kiteConfig] Android logo synced from ${fgFile.name} + $bgDescription.")
     }
 
-    private fun decodeLogo(file: File, label: String): LogoPngSnapshot = try {
-        readBoundedLogoPngSnapshot(file, label)
+    /** One decoded file. The snapshot can hold a smaller image, so the facts of the file stay here for the messages. */
+    private class LogoArt(val width: Int, val height: Int, val hasAlpha: Boolean, val snapshot: LogoPngSnapshot)
+
+    private fun decodeLogo(file: File, label: String): LogoArt = try {
+        val decoded = readBoundedLogoPngSnapshot(file, label)
+        LogoArt(
+            width = decoded.image.width,
+            height = decoded.image.height,
+            hasAlpha = decoded.image.colorModel.hasAlpha(),
+            snapshot = decoded.reducedFor(LARGEST_ANDROID_ICON),
+        )
     } catch (e: IllegalArgumentException) {
         throw GradleException("[kiteConfig] ${e.message}", e)
     }
@@ -293,7 +304,7 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
     }
 
     companion object {
-        internal const val RENDERER_FINGERPRINT_VERSION = "android-logo-renderer-v1"
+        internal const val RENDERER_FINGERPRINT_VERSION = "android-logo-renderer-v2"
         private const val MAX_RESOURCE_SCAN_ENTRIES = 10_000
         private const val MAX_DISPLAYED_COLLISIONS = 20
 

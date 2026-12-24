@@ -671,6 +671,10 @@ class KiteConfigPluginFunctionalTest {
         assertTrue(failure.output.contains("web { ioWorker { targets } }"), failure.output)
     }
 
+    /**
+     * Nobody can edit generated code, so it compiles in explicit API mode and with
+     * warnings as errors. The fixture sets both, and it reads the build config too.
+     */
     @Test
     fun `web worker is selected explicitly and generated source compiles for browser JS`() {
         write("settings.gradle.kts", settingsWithShared())
@@ -682,6 +686,12 @@ class KiteConfigPluginFunctionalTest {
             kiteConfig {
                 modules { shared = ":shared" }
                 dryRun = true
+                buildConfig {
+                    includeIdentity = false
+                    stringField("API", "x")
+                    stringField("Int", "hides a type")
+                    intField("LOWEST", Int.MIN_VALUE)
+                }
                 web {
                     ioWorker {
                         enabled = true
@@ -699,6 +709,8 @@ class KiteConfigPluginFunctionalTest {
             plugins { id("org.jetbrains.kotlin.multiplatform") }
             kotlin {
                 js { browser() }
+                explicitApi()
+                compilerOptions { allWarningsAsErrors.set(true) }
                 sourceSets {
                     jsMain.dependencies {
                         implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
@@ -712,7 +724,7 @@ class KiteConfigPluginFunctionalTest {
             """
             package fixture
             import com.acme.gen.kiteConfigOffload
-            suspend fun workerProbe(): String =
+            public suspend fun workerProbe(): String =
                 kiteConfigOffload("(value) => value", "ok", 1_000L)
             """.trimIndent(),
         )

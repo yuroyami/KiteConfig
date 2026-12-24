@@ -3,10 +3,10 @@ package io.github.yuroyami.kiteconfig
 import io.github.yuroyami.kiteconfig.core.LogoPngSnapshot
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.applyLogoOverlay
-import io.github.yuroyami.kiteconfig.core.applyRoundedRectMask
 import io.github.yuroyami.kiteconfig.core.drawContainScaled
 import io.github.yuroyami.kiteconfig.core.drawCover
 import io.github.yuroyami.kiteconfig.core.encodePng
+import io.github.yuroyami.kiteconfig.core.macOsGridIcon
 import io.github.yuroyami.kiteconfig.core.parseLogoBackgroundColor
 import io.github.yuroyami.kiteconfig.core.readBoundedLogoPngSnapshot
 import io.github.yuroyami.kiteconfig.core.resize
@@ -32,8 +32,6 @@ import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.File
 
-/** Apple's icon grid corner radius, as a fraction of the side. Do not pre-double: [applyRoundedRectMask] does that. */
-private const val MACOS_CORNER_RATIO = 0.225
 private const val BASE_SIZE = 1024
 
 /**
@@ -111,7 +109,8 @@ internal abstract class GenerateDesktopIconsTask : DefaultTask() {
             drawCover(bg, 0, 0, BASE_SIZE, BASE_SIZE)
             drawContainScaled(fg, BASE_SIZE, foregroundScale.getOrElse(1.0))
         }
-        val macSource = if (roundMacOsIcon.get()) applyRoundedRectMask(base, MACOS_CORNER_RATIO) else base
+        // Without the rounding, the art keeps the whole canvas: its shape is then the choice of the user.
+        val macSource = if (roundMacOsIcon.get()) macOsGridIcon(base) else base
         val files = mapOf(
             "app.icns" to writeIcns(macSource),
             "app.ico" to writeIco(base),
@@ -127,7 +126,7 @@ internal abstract class GenerateDesktopIconsTask : DefaultTask() {
     }
 
     private fun decodeLogo(file: File, label: String): LogoPngSnapshot = try {
-        readBoundedLogoPngSnapshot(file, label)
+        readBoundedLogoPngSnapshot(file, label).reducedFor(BASE_SIZE)
     } catch (e: IllegalArgumentException) {
         throw GradleException("[kiteConfig] ${e.message}", e)
     }

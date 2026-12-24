@@ -78,7 +78,7 @@ supported.
 | `debug { }` | Off | Each debug value is off until you set it, and applies only where the matching release value is applied. Android reads it for the `debug` build type, iOS for the `Debug` configuration. |
 | `android { debug { buildTypes } }` | `debug` | The build types that receive the debug values. |
 | `ios { debug { configurations } }` | `Debug` | The build configurations that receive the debug values. |
-| `desktop { logo { roundMac } }` | `true` | The generated macOS icon gets Apple's rounded-square mask. |
+| `desktop { logo { roundMac } }` | `true` | The generated macOS icon gets Apple's rounded-square mask and transparent border, so it has the size of other macOS icons. `false` keeps your art on the whole canvas. |
 | `splash { enabled }` | `false` | Artwork, colors, a dark variant, and an empty block all leave it off. |
 | `splash { dark }` | On once a dark value is set | A platform can drop it with `dark { enabled = false }`. |
 | `android { splash { theme } }` | Unset | The app theme the generated style inherits. |
@@ -383,6 +383,8 @@ entries.
 - On AGP 8, density, ABI, and unrelated resource configurations are preserved.
   The locale-shaped `car` UI-mode qualifier is also preserved. A `car` locale
   is emitted as the unambiguous `b+car`.
+- `he`, `id` and `yi` also keep the folders with the old codes `values-iw`,
+  `values-in` and `values-ji`, which AndroidX and most apps use.
 - The filtered locale list must not be empty.
 - Android libraries are never pruned.
 
@@ -687,6 +689,8 @@ The installer:
 - limits each PNG to 32 MiB;
 - limits each dimension to 4,096 pixels;
 - limits decoded content to 16,777,216 pixels;
+- reads every PNG encoding as 8-bit sRGB, and converts an embedded color profile
+  such as Display P3;
 - rejects an input located inside the output tree;
 - contains the foreground without stretching it;
 - covers the canvas with the background;
@@ -790,6 +794,9 @@ splash {
 | `backgroundColor` | the color of `logo { background }` | Background behind the art. |
 | `dark { image }`, `dark { backgroundColor }` | unset | Dark-mode variant. |
 | `android { theme }` | unset | Theme name for the generated Android 12 splash. |
+
+Android 12 hides everything outside a circle of 192 dp. Art that reaches into the
+corners gets smaller until all of it is inside. Art that already fits keeps its size.
 
 Android and desktop splashes are generated into `build/`. The iOS delivery
 writes `UILaunchScreen` and asset-catalog entries into your Xcode project, so it

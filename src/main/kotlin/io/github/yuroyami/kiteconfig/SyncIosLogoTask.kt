@@ -238,7 +238,7 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
     }
 
     private fun decodeLogo(file: File, label: String): LogoPngSnapshot = try {
-        readBoundedLogoPngSnapshot(file, label)
+        readBoundedLogoPngSnapshot(file, label).reducedFor(IOS_SIZE)
     } catch (e: IllegalArgumentException) {
         throw GradleException("[kiteConfig] ${e.message}", e)
     }
@@ -326,7 +326,7 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
 
     companion object {
         internal const val IOS_SIZE = 1024
-        internal const val RENDERER_FINGERPRINT_VERSION = "ios-appicon-renderer-v1"
+        internal const val RENDERER_FINGERPRINT_VERSION = "ios-appicon-renderer-v2"
         private const val MAX_CATALOG_SCAN_ENTRIES = 10_000
         private const val MAX_DISPLAYED_ORPHANS = 20
         internal val OUTPUT_FILE_NAMES = listOf("AppIcon-1024.png", "Contents.json")

@@ -118,7 +118,10 @@ public abstract class KiteLogoScope {
 @KiteDsl
 public abstract class KiteDesktopLogoScope : KiteLogoScope() {
 
-    /** Round the generated macOS icon. Default: `true`, the macOS style. */
+    /**
+     * Round the generated macOS icon, and leave the transparent border that other macOS
+     * icons have. Default: `true`, the macOS style. `false` keeps your art on the whole canvas.
+     */
     public abstract val roundMac: Property<Boolean>
 }
 

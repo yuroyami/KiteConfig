@@ -4,7 +4,7 @@ import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.LibraryAndroidComponentsExtension
-import io.github.yuroyami.kiteconfig.core.bcp47ToAndroidQualifier
+import io.github.yuroyami.kiteconfig.core.androidLocaleFilters
 import io.github.yuroyami.kiteconfig.core.validateJavaVersion
 import org.gradle.api.GradleException
 import org.gradle.api.JavaVersion
@@ -121,7 +121,7 @@ internal object ClassicAndroidWiring {
                         // discovery can genuinely have no answer yet, and the message
                         // has to name the two ways to give it one rather than say the
                         // list came out empty.
-                        val l = ext.canonicalLocalesFor(KitePlatform.ANDROID).get().map(::bcp47ToAndroidQualifier)
+                        val l = androidLocaleFilters(ext.canonicalLocalesFor(KitePlatform.ANDROID).get())
                         require(l.isNotEmpty()) {
                             "[kiteConfig] android { locales { filterResources } } needs the locale list " +
                                 "before Android settles its resources, and nothing has answered yet. " +

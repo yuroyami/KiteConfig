@@ -132,16 +132,20 @@ public fun generateBuildConfigSource(
         }
     }
 
+    // A class named like a type hides it inside its own body, so that type gets its full name.
+    fun type(name: String) = if (name == className) "kotlin.$name" else name
+    val list = if (className == "List") "kotlin.collections.List" else "List"
+    val hidden = parsedFields.mapTo(mutableSetOf(className)) { it.name }
     val body = buildList {
         if (includeIdentity) {
-            add("public const val appName: String = ${kotlinStringLiteral(appName)}")
-            add("public const val versionName: String = ${kotlinStringLiteral(versionName)}")
-            add("public const val versionCode: Int = $versionCode")
-            add("public const val androidApplicationId: String = ${kotlinStringLiteral(androidApplicationId)}")
-            add("public const val iosBundleId: String = ${kotlinStringLiteral(iosBundleId)}")
-            add("public val locales: List<String> = listOf(${locales.joinToString(", ") { kotlinStringLiteral(it) }})")
+            add("public const val appName: ${type("String")} = ${kotlinStringLiteral(appName)}")
+            add("public const val versionName: ${type("String")} = ${kotlinStringLiteral(versionName)}")
+            add("public const val versionCode: ${type("Int")} = $versionCode")
+            add("public const val androidApplicationId: ${type("String")} = ${kotlinStringLiteral(androidApplicationId)}")
+            add("public const val iosBundleId: ${type("String")} = ${kotlinStringLiteral(iosBundleId)}")
+            add("public val locales: $list<${type("String")}> = listOf(${locales.joinToString(", ") { kotlinStringLiteral(it) }})")
         }
-        parsedFields.forEach { add("public const val ${it.renderBody()}") }
+        parsedFields.forEach { add("public const val ${it.name}: ${type(it.typeName)} = ${it.literalBeside(hidden)}") }
     }
     val indented = body.joinToString("\n") { "    $it" }
     return """
@@ -158,12 +162,26 @@ public fun generateBuildConfigSource(
         |""".trimMargin()
 }
 
+/**
+ * The literal for an object that already uses the names in [hidden]. A field or a class
+ * named `Int` takes the place of the type, and `Int.MIN_VALUE` then has no meaning.
+ */
+private fun BuildConfigField.literalBeside(hidden: Set<String>): String = when {
+    typeName !in hidden -> literal()
+    this is BuildConfigField.IntValue && value == Int.MIN_VALUE -> "${Int.MIN_VALUE + 1} - 1"
+    this is BuildConfigField.LongValue && value == Long.MIN_VALUE -> "${Long.MIN_VALUE + 1}L - 1L"
+    else -> literal()
+}
+
 private val IDENTIFIER_RE = Regex("""[A-Za-z_][A-Za-z0-9_]*""")
 
-/** A safe, dotless Kotlin identifier for an emitted declaration. */
+/**
+ * A safe, dotless Kotlin identifier for an emitted declaration. Kotlin reserves every
+ * name made only of underscores.
+ */
 @InternalKiteCoreApi
 public fun isValidKotlinIdentifier(s: String): Boolean =
-    IDENTIFIER_RE.matches(s) && s != "_" && s !in KOTLIN_HARD_KEYWORDS
+    IDENTIFIER_RE.matches(s) && s.any { it != '_' } && s !in KOTLIN_HARD_KEYWORDS
 
 /**
  * Render a field body for compatibility with the original transport format. Only the

@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteconfig
 
+import io.github.yuroyami.kiteconfig.core.LARGEST_ANDROID_ICON
 import io.github.yuroyami.kiteconfig.core.LogoPngSnapshot
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.applyLogoOverlay
@@ -95,8 +96,8 @@ internal abstract class GenerateAndroidDebugIconsTask : DefaultTask() {
                 )
                 color = flattenOverWhite(color)
             }
-            // 432px matches the xxxhdpi adaptive canvas; downscaled per density.
-            solidColorImage(432, color)
+            // Matches the xxxhdpi adaptive canvas; downscaled per density.
+            solidColorImage(LARGEST_ANDROID_ICON, color)
         } else {
             val bgFile = background.asFile.orNull ?: throw GradleException(
                 "[kiteConfig] The Android debug icon has no background. Set logo { background } at the " +
@@ -120,7 +121,7 @@ internal abstract class GenerateAndroidDebugIconsTask : DefaultTask() {
     }
 
     private fun decodeLogo(file: File, label: String): LogoPngSnapshot = try {
-        readBoundedLogoPngSnapshot(file, label)
+        readBoundedLogoPngSnapshot(file, label).reducedFor(LARGEST_ANDROID_ICON)
     } catch (e: IllegalArgumentException) {
         throw GradleException("[kiteConfig] ${e.message}", e)
     }

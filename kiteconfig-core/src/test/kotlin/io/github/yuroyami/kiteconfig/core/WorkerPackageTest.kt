@@ -19,7 +19,16 @@ class WorkerPackageTest {
         assertNotNull(invalidWorkerPackageReason("1bad.pkg")) // leading digit
         assertNotNull(invalidWorkerPackageReason("com..empty")) // empty segment
         assertNotNull(invalidWorkerPackageReason("com._.generated")) // reserved underscore-only identifier
+        assertNotNull(invalidWorkerPackageReason("com.___.generated"))
         assertNotNull(invalidWorkerPackageReason("a".repeat(513)))
+    }
+
+    @Test
+    fun `rejects the package of the Kotlin standard library`() {
+        assertNotNull(invalidWorkerPackageReason("kotlin"))
+        assertNotNull(invalidWorkerPackageReason("kotlin.demo"))
+        assertNull(invalidWorkerPackageReason("kotlinx.demo"))
+        assertNull(invalidWorkerPackageReason("com.kotlin.demo"))
     }
 
     @Test
