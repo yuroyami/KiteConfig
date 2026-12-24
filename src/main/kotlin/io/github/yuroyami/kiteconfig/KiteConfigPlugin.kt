@@ -33,7 +33,6 @@ import org.gradle.api.Action
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.Task
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.plugins.ExtensionAware
 import org.gradle.api.logging.configuration.ConsoleOutput
@@ -97,6 +96,8 @@ public class KiteConfigPlugin : Plugin<Project> {
         val useAgp8ClassicAdapter = activeAgpVersion
             ?.let(::parseToolVersion)
             ?.major == 8
+
+        val reportRun = ReportInvocation(target)
 
         val ext = target.extensions.create<KiteConfigExtension>("kiteConfig")
         ext.defaultIosInfoPlist.set(target.layout.projectDirectory.file("iosApp/iosApp/Info.plist"))
@@ -276,13 +277,17 @@ public class KiteConfigPlugin : Plugin<Project> {
             // Freeze the authoritative root model before any subproject build
             // script can mutate it. Diagnostic-only invocations lock without
             // realizing values so their tasks can report provider failures.
-            if (isResilientDiagnosticInvocation(target)) {
+            if (reportRun.active) {
                 disallowModelChanges(ext)
                 return@afterEvaluate
             }
             // Rethrown as it stands: the cause chain carries which provider failed,
             // and a build that loses it says only that a property could not be read.
-            collectModelFailures(ext).firstOrNull()?.let { throw it }
+            collectModelFailures(ext).firstOrNull()?.let { failure ->
+                if (!reportRun.hold(failure)) throw failure
+                disallowModelChanges(ext)
+                return@afterEvaluate
+            }
             finalizeModel(ext)
             warnAboutDisabledIoWorker(target, ext)
         }
@@ -309,8 +314,8 @@ public class KiteConfigPlugin : Plugin<Project> {
                 // being visible is not on its own enough to make these calls safe.
                 if (!COMPOSE_ON_CLASSPATH || !KGP_ON_CLASSPATH) return@afterEvaluate
                 if (!ext.effectiveDesktopEnabled.get()) return@afterEvaluate
-                DesktopWiring.write(consumerProject, ext, isResilientDiagnosticInvocation(target))
-                DesktopWiring.wireDesktopSplash(consumerProject, ext, isResilientDiagnosticInvocation(target))
+                DesktopWiring.write(consumerProject, ext, reportRun.active)
+                DesktopWiring.wireDesktopSplash(consumerProject, ext, reportRun.active)
             }
             plugins.withId("org.jetbrains.compose") {
                 detectedComposeProjects += consumerProject.path
@@ -323,7 +328,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             plugins.withId("com.android.application") {
                 detectedAndroidApplications += consumerProject.path
                 detectedAndroidProjects += consumerProject.path
-                val resilient = isResilientDiagnosticInvocation(target)
+                val resilient = reportRun.active
                 if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
                     if (useAgp8ClassicAdapter) {
                         Agp8ClassicAndroidWiringBridge.wireApplication(consumerProject, ext, resilient)
@@ -339,7 +344,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             }
             plugins.withId("com.android.library") {
                 detectedAndroidProjects += consumerProject.path
-                val resilient = isResilientDiagnosticInvocation(target)
+                val resilient = reportRun.active
                 if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
                     if (useAgp8ClassicAdapter) {
                         Agp8ClassicAndroidWiringBridge.wireLibrary(consumerProject, ext, resilient)
@@ -355,7 +360,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             // its own wiring. Common for the shared module in modern KMP setups (composeApp/shared).
             plugins.withId("com.android.kotlin.multiplatform.library") {
                 detectedAndroidProjects += consumerProject.path
-                val resilient = isResilientDiagnosticInvocation(target)
+                val resilient = reportRun.active
                 if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
                     if (!KmpAndroidLibraryWiring.apply(consumerProject, ext, resilient)) {
                         kmpAndroidProjectsWithoutComponents += consumerProject.path
@@ -371,7 +376,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                 // classloader kiteconfig can't see, and merely CALLING a method whose
                 // body references KGP types throws NoClassDefFoundError. Guard here
                 // (outside any KGP-typed method) and degrade with guidance.
-                if (isResilientDiagnosticInvocation(target)) {
+                if (reportRun.active) {
                     // Diagnostic/report tasks resolve provider failures themselves;
                     // do not let peer-plugin adapters pre-empt those reports.
                 } else if (typedIntegrationsActive(kgpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
@@ -395,7 +400,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             // afterEvaluate, so the value is a lazy convention set now.
             ANDROID_APP_OR_LIBRARY_IDS.forEach { pluginId ->
                 plugins.withId(pluginId) {
-                    if (!isResilientDiagnosticInvocation(target)) {
+                    if (!reportRun.active) {
                         JavaToolchainWiring.apply(consumerProject, ext.effectiveJvmToolchainFor(KitePlatform.ANDROID))
                     }
                 }
@@ -403,7 +408,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             listOf("org.jetbrains.kotlin.android", "org.jetbrains.kotlin.jvm").forEach { pluginId ->
                 plugins.withId(pluginId) {
                     detectedKotlinJvmProjects += consumerProject.path
-                    if (isResilientDiagnosticInvocation(target)) {
+                    if (reportRun.active) {
                         // See the KMP branch above.
                     } else if (typedIntegrationsActive(kgpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
                         consumerProject.afterEvaluate {
@@ -416,7 +421,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             }
         }
 
-        target.gradle.projectsEvaluated {
+        reportRun.onProjectsEvaluated {
             // The KMP census is complete here, so a sole candidate becomes the shared
             // module. Pure bookkeeping, safe ahead of the diagnostic early-return; the
             // orElse chain keeps any explicit choice in front of it.
@@ -495,8 +500,8 @@ public class KiteConfigPlugin : Plugin<Project> {
                 detectedApplications = detectedAndroidApplications.toList(),
                 androidResourceDirectories = resourceDirectories.map { it.resolve("src/main/res") },
             )
-            if (isResilientDiagnosticInvocation(target)) {
-                return@projectsEvaluated
+            if (reportRun.active) {
+                return@onProjectsEvaluated
             }
             // Locales resolve from the shared module, so they only become knowable
             // once the census above has run. Lock the list here rather than on
@@ -1549,52 +1554,6 @@ public class KiteConfigPlugin : Plugin<Project> {
     }
 
     /**
-     * True when every explicitly requested task is a resilient report task or a
-     * lifecycle alias whose complete dependency closure contains only such tasks.
-     * Resolving aliases here avoids brittle command-line name matching while still
-     * keeping mixed builds (for example `check` plus diagnostics) fail-fast.
-     */
-    private fun isResilientDiagnosticInvocation(root: Project): Boolean {
-        val requested = root.gradle.startParameter.taskNames
-        if (requested.isEmpty()) return false
-
-        /* Task lookups are restricted to the ROOT project's container, guarded by the
-         * non-realizing `names` view. NEVER resolve subproject-qualified paths: this method
-         * runs from `plugins.withId` callbacks, i.e. while a module's `plugins { }` block is
-         * still executing, and AGP 9.2's KMP-native library plugin registers its compilation
-         * tasks at apply time, so `findByName(":shared:compileAndroidMain")` would REALIZE
-         * that task and observe the module's compile classpaths before its build script body
-         * has run. Every later `dependencies { }` mutation in that script then fails with
-         * "configuration was observed" (and `jvmToolchain { }` with "property 'languageVersion'
-         * is final"). Subproject-qualified invocations still get plain name matching; only the
-         * aggregate-alias dependency walk is root-only. */
-        fun rootTask(path: String): Task? {
-            val segments = path.removePrefix(":").split(':').filter(String::isNotBlank)
-            if (segments.size != 1) return null // subproject-qualified: name matching only
-            val requestedName = segments.single()
-            val names = root.tasks.names
-            val resolvedName = if (requestedName in names) {
-                requestedName
-            } else {
-                names.filter { it.startsWith(requestedName) }.singleOrNull() ?: return null
-            }
-            return root.tasks.findByName(resolvedName)
-        }
-
-        fun resilient(task: Task, visiting: MutableSet<String>): Boolean {
-            if (task.name in RESILIENT_DIAGNOSTIC_TASKS) return true
-            if (!visiting.add(task.path)) return false
-            val dependencies = runCatching { task.taskDependencies.getDependencies(task) }.getOrElse { return false }
-            return dependencies.isNotEmpty() && dependencies.all { resilient(it, visiting.toMutableSet()) }
-        }
-
-        return requested.all { path ->
-            path.substringAfterLast(':') in RESILIENT_DIAGNOSTIC_TASKS ||
-                rootTask(path)?.let { resilient(it, mutableSetOf()) } == true
-        }
-    }
-
-    /**
      * Freeze every validated DSL input before subprojects can observe it.
      *
      * `locales` alone is not value-frozen here: its convention walks the shared
@@ -1956,12 +1915,6 @@ public class KiteConfigPlugin : Plugin<Project> {
             "com.android.application",
             "com.android.library",
             "com.android.kotlin.multiplatform.library",
-        )
-        private val RESILIENT_DIAGNOSTIC_TASKS = setOf(
-            "kiteVerify",
-            "kiteDoctor",
-            "kiteCheck",
-            "kitePlan",
         )
 
         /**
