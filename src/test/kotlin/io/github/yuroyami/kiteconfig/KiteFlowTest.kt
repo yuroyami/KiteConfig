@@ -1,7 +1,9 @@
 package io.github.yuroyami.kiteconfig
 
+import org.gradle.api.GradleException
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -36,6 +38,16 @@ class KiteFlowTest {
         assertTrue(s.flowsTo(KitePlatform.ANDROID).get())
         assertFalse(s.flowsTo(KitePlatform.IOS).get())
         assertTrue(s.flowsTo(KitePlatform.DESKTOP).get())
+    }
+
+    /** A list that came out empty must not select every platform. */
+    @Test
+    fun `only needs a platform and skip without one changes nothing`() {
+        val refused = assertThrows(GradleException::class.java) { scope().only() }
+        assertTrue("only()" in refused.message.orEmpty(), refused.message)
+        val s = scope()
+        s.skip()
+        KitePlatform.entries.forEach { assertTrue(s.flowsTo(it).get()) }
     }
 
     @Test
