@@ -49,6 +49,8 @@ internal data class KiteConfigDiagnostic(
     val actual: String? = null,
 )
 
+private const val NO_ANDROID_APP_FOR_ICONS = "No Android application exists, so kiteApply installs no launcher icon."
+
 /** Pure orchestration around guarded filesystem reads and fail-closed parsers. */
 internal object KiteConfigDiagnosticEngine {
 
@@ -667,7 +669,7 @@ internal object KiteConfigDiagnosticEngine {
                     "KTCNFG087",
                     KiteConfigDiagnosticSeverity.PASS,
                     "Windows upgrade code",
-                    "appId derives to Windows upgradeUuid ${deriveUpgradeUuid(appId)}. " +
+                    "appId derives to Windows upgradeUuid ${deriveUpgradeUuid(context.desktopUpgradeUuidSeed ?: appId)}. " +
                         "An upgradeUuid already set on the module always wins.",
                 ),
             )
@@ -935,6 +937,17 @@ internal object KiteConfigDiagnosticEngine {
             )
             return
         }
+        if (!context.androidAppFound) {
+            add(
+                diagnostic(
+                    "KTCNFG003",
+                    KiteConfigDiagnosticSeverity.SKIPPED,
+                    "Android launcher icon references",
+                    NO_ANDROID_APP_FOR_ICONS,
+                ),
+            )
+            return
+        }
         val manifests = context.androidManifestFiles
         if (manifests.isEmpty()) {
             add(
@@ -974,8 +987,10 @@ internal object KiteConfigDiagnosticEngine {
             add(ioFailure("KTCNFG003", "Android launcher icon references", manifest, failure))
             return
         }
-        val icon = attributes.icon
+        // The build adds an icon attribute that no manifest of the module names.
+        val icon = attributes.icon.ifEmpty { if (namedInModule(manifest, "android:icon")) "" else ANDROID_LAUNCHER_ICON_REFERENCE }
         val roundIcon = attributes.roundIcon
+            .ifEmpty { if (namedInModule(manifest, "android:roundIcon")) "" else ANDROID_ROUND_ICON_REFERENCE }
         val wrongIcon = icon != ANDROID_LAUNCHER_ICON_REFERENCE
         val wrongRoundIcon = roundIcon.isNotEmpty() && roundIcon != ANDROID_ROUND_ICON_REFERENCE
         when {
@@ -1007,12 +1022,19 @@ internal object KiteConfigDiagnosticEngine {
                     "KTCNFG003",
                     KiteConfigDiagnosticSeverity.PASS,
                     "Android launcher icon references",
-                    "The selected application manifest consumes both generated launcher icon resources.",
+                    "The built application uses both generated launcher icon resources.",
                     location = manifest.path,
                 ),
             )
         }
     }
+
+    /** Whether any source set beside [manifest] names [attribute]. The build then leaves it alone. */
+    private fun namedInModule(manifest: File, attribute: String): Boolean =
+        manifest.parentFile?.parentFile?.listFiles().orEmpty()
+            .map { it.resolve(manifest.name) }
+            .filter(File::isFile)
+            .any { runCatching { attribute in it.readText() }.getOrDefault(true) }
 
     /** Reports a missing [file] whose original lies hidden beside it, because an older version was stopped there. */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseParkedOriginal(
@@ -1245,6 +1267,12 @@ internal object KiteConfigDiagnosticEngine {
             add(diagnostic("KTCNFG025", KiteConfigDiagnosticSeverity.SKIPPED, "iOS debug app icon set", "No debug icon reaches iOS."))
             return
         }
+        if (!context.iosAppFound) {
+            val reason = "There is no Xcode project and no asset catalog, so kiteApply installs no icon."
+            add(diagnostic("KTCNFG022", KiteConfigDiagnosticSeverity.SKIPPED, "iOS app icon set", reason))
+            add(diagnostic("KTCNFG025", KiteConfigDiagnosticSeverity.SKIPPED, "iOS debug app icon set", reason))
+            return
+        }
         val deploymentTarget = context.iosDeploymentTarget
         val deploymentFailure = deploymentTarget?.let {
             runCatching { validateUniversalAppIconDeploymentTarget(it) }.exceptionOrNull()
@@ -1428,6 +1456,10 @@ internal object KiteConfigDiagnosticEngine {
     private fun MutableList<KiteConfigDiagnostic>.diagnoseAndroidIcons(context: KiteConfigDiagnosticContext) {
         if (!context.android.logo) {
             add(diagnostic("KTCNFG030", KiteConfigDiagnosticSeverity.SKIPPED, "Android launcher icons", "No logo reaches Android."))
+            return
+        }
+        if (!context.androidAppFound) {
+            add(diagnostic("KTCNFG030", KiteConfigDiagnosticSeverity.SKIPPED, "Android launcher icons", NO_ANDROID_APP_FOR_ICONS))
             return
         }
         context.androidResDirs.forEach { res -> diagnoseAndroidIconDirectory(context, res) }

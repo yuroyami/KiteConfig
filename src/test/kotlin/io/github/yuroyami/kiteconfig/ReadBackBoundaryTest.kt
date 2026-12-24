@@ -35,17 +35,18 @@ class ReadBackBoundaryTest {
         val names = members().map { it.name }.toSet()
 
         val expected = setOf(
-            "getVersion", "getVersionCode", "getIosBuildNumber",
+            "getVersion", "versionFor", "getVersionCode", "getIosBuildNumber",
             "getIosMarketingVersion", "getDesktopBuildNumber",
             "getAppName", "appNameFor", "getAppId", "appIdFor",
             "getAndroidApplicationId", "getIosBundleId", "getDesktopBundleId",
             "debugAppIdFor", "debugAppNameFor",
-            "getCanonicalLocales", "getJvmTarget", "getJvmToolchain",
+            "getCanonicalLocales", "localesFor", "getJvmTarget", "jvmTargetFor",
+            "getJvmToolchain", "jvmToolchainFor",
             "getResolvedSharedProjectPath",
             "getMinSdk", "getTargetSdk", "getCompileSdk", "getNdk",
         )
 
-        assertEquals(22, expected.size)
+        assertEquals(26, expected.size)
         assertTrue(names.containsAll(expected), "missing: ${expected - names}")
         assertEquals(emptySet<String>(), names - expected, "undocumented member: ${names - expected}")
     }

@@ -157,10 +157,10 @@ internal object DesktopWiring {
     }
 
     /**
-     * Registers the icon generator for this project, or returns null when no
-     * `logo { }` art reaches desktop. The root validation runs before this and refuses a
-     * logo without a foreground or a background, so when
-     * [KiteConfigExtension.effectiveDesktopIcons] reads true here, both are in place.
+     * Registers the icon generator for this project, or returns null when
+     * the logo does not reach desktop. The root validation checks the art of Android and iOS
+     * only, because a build without a desktop application needs no desktop background. So the
+     * desktop art is checked here.
      */
     private fun registerIconsTask(
         project: Project,
@@ -169,7 +169,10 @@ internal object DesktopWiring {
     ): TaskProvider<GenerateDesktopIconsTask>? {
         var iconsEnabled = false
         project.wireValueGroup(resilient, "the desktop icon selection") {
-            iconsEnabled = ext.effectiveDesktopIcons.get()
+            if (ext.effectiveDesktopIcons.get()) {
+                requireLogoArt(ext, KitePlatform.DESKTOP)
+                iconsEnabled = true
+            }
         }
         if (!iconsEnabled) return null
         return project.tasks.register<GenerateDesktopIconsTask>("kiteInternalDesktopIcons") {
@@ -211,7 +214,7 @@ internal object DesktopWiring {
             }
         }
         project.wireValueGroup(resilient, "the desktop bundle identifier") {
-            if (ext.appIdFlowsTo(KitePlatform.DESKTOP).get() && ext.appId.isPresent) {
+            if (ext.appIdReaches(KitePlatform.DESKTOP)) {
                 val applied = ext.desktopBundleId.get()
                 drift.observe("macOS.bundleID", macOS.bundleID, applied)
                 macOS.bundleID = applied
@@ -262,10 +265,8 @@ internal object DesktopWiring {
         project.wireValueGroup(resilient, "the Windows upgrade code") {
             val windows = distributions.windows
             if (windows.upgradeUuid != null) return@wireValueGroup
-            if (ext.appIdFlowsTo(KitePlatform.DESKTOP).get() && ext.desktop.deriveUpgradeUuid.getOrElse(false) &&
-                ext.appId.isPresent
-            ) {
-                windows.upgradeUuid = deriveUpgradeUuid(ext.appId.get())
+            if (ext.desktop.deriveUpgradeUuid.getOrElse(false) && ext.appIdReaches(KitePlatform.DESKTOP)) {
+                windows.upgradeUuid = deriveUpgradeUuid(ext.upgradeUuidSeed.get())
             }
         }
         if (iconTask != null) {

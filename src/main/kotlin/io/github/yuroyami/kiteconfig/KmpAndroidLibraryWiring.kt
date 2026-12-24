@@ -45,9 +45,14 @@ internal object KmpAndroidLibraryWiring {
                 if (ext.effectiveApplySdkLevels.get()) {
                     val sdk = ext.android
                     if (sdk.compileSdk.isPresent) {
-                        val applied = sdk.compileSdk.get()
-                        drift.observe("compileSdk", dsl.compileSdk, applied)
-                        dsl.compileSdk = applied
+                        val level = sdk.compileSdk.get()
+                        val minor = sdk.compileSdkMinor.orNull
+                        // This DSL does not tell the minor level the module has. One with the same
+                        // API level stays as it is, unless the model names a minor level.
+                        if (dsl.compileSdk != level || minor != null) {
+                            if (dsl.compileSdk != level) drift.observe("compileSdk", dsl.compileSdk, sdkLabel(level, minor))
+                            dsl.compileSdk { version = if (minor == null) release(level) else release(level) { minorApiLevel = minor } }
+                        }
                     }
                     if (sdk.minSdk.isPresent) {
                         val applied = sdk.minSdk.get()

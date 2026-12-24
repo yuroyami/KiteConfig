@@ -35,6 +35,8 @@ internal data class KiteConfigDiagnosticContext(
     /** True when a value is on its way to one Android application, so several of them are ambiguous. */
     val androidSelectionNeeded: Boolean = false,
     val androidManifestFiles: List<File> = emptyList(),
+    /** False when no Android application exists, so kiteApply installs no launcher icon. */
+    val androidAppFound: Boolean = true,
     val androidResDirs: List<File> = emptyList(),
     val filterAndroidResources: Boolean = false,
     val hasVersionCodeOverride: Boolean = false,
@@ -57,6 +59,8 @@ internal data class KiteConfigDiagnosticContext(
     /** True when the build script sets ios { pbxproj }. A missing default file is no error. */
     val pbxprojExplicit: Boolean = true,
     val appiconsetDir: File? = null,
+    /** False when neither an Xcode project nor an asset catalog exists, so kiteApply installs no icon. */
+    val iosAppFound: Boolean = true,
     val iosLogoInputFingerprint: String? = null,
     val iosDeploymentTarget: String? = null,
     val iosDebugConfigurations: List<String> = emptyList(),
@@ -78,6 +82,8 @@ internal data class KiteConfigDiagnosticContext(
     /** The Linux names the desktop applications have in their own Compose block. */
     val desktopModuleLinuxPackageNames: List<String> = emptyList(),
     val desktopDeriveUpgradeUuid: Boolean = false,
+    /** The identifier the Windows upgrade code comes from. */
+    val desktopUpgradeUuidSeed: String? = null,
 
     // The toolchain and how changes are applied
     val agpOnClasspath: Boolean = false,
@@ -209,6 +215,7 @@ internal fun resolveDiagnosticInputs(
             detectedAndroidApplicationProjects = census.androidApplications,
             androidSelectionNeeded = needsAndroidApplicationSelection(ext, ::safely),
             androidManifestFiles = census.androidAppDirectories.map { it.resolve("src/main/AndroidManifest.xml") },
+            androidAppFound = runCatching { ext.androidAppFound.getOrElse(true) }.getOrDefault(true),
             androidResDirs = census.androidIconDirectories.map { it.resolve("src/main/res") },
             filterAndroidResources = resolve("KTCNFG938", "android { locales { filterResources } }", false) {
                 ext.effectiveFilterAndroidResources.get()
@@ -261,6 +268,7 @@ internal fun resolveDiagnosticInputs(
             appiconsetDir = resolve<File?>("KTCNFG913", "ios { appIconDirectory }", null) {
                 ext.effectiveIosAppIconDirectory.orNull?.asFile
             },
+            iosAppFound = runCatching { ext.iosAppFound.getOrElse(true) }.getOrDefault(true),
             iosLogoInputFingerprint = resolve<String?>("KTCNFG931", "the iOS logo inputs", null) {
                 if (!ext.effectiveIosLogoInstall.get()) {
                     null
@@ -331,6 +339,8 @@ internal fun resolveDiagnosticInputs(
             desktopDeriveUpgradeUuid = resolve("KTCNFG951", "desktop { deriveUpgradeUuid }", false) {
                 ext.desktop.deriveUpgradeUuid.getOrElse(false)
             },
+            // A broken identifier is reported by KTCNFG922.
+            desktopUpgradeUuidSeed = runCatching { ext.upgradeUuidSeed.orNull }.getOrNull(),
 
             agpOnClasspath = plugins.agpOnClasspath,
             agpRequired = needsAndroidIntegration(ext, census, ::safely),
@@ -366,23 +376,14 @@ internal fun needsAndroidApplicationSelection(
     ext: KiteConfigExtension,
     ask: (() -> Boolean) -> Boolean = { it() },
 ): Boolean =
-    ask { ext.deliveredAppName(KitePlatform.ANDROID).isPresent } ||
-        ask { ext.deliveredAppId(KitePlatform.ANDROID).isPresent } ||
-        ask { ext.deliveredVersion(KitePlatform.ANDROID).isPresent } ||
-        ask { ext.deliveredBuildNumber(KitePlatform.ANDROID).isPresent } ||
-        ask { ext.effectiveFilterAndroidResources.get() }
+    ext.androidAppValueGates.any(ask)
 
 /** True when a value has to go through the Android Gradle plugin. */
 internal fun needsAndroidIntegration(
     ext: KiteConfigExtension,
     census: KiteProjectCensus,
     ask: (() -> Boolean) -> Boolean = { it() },
-): Boolean = census.androidProjects.isNotEmpty() && (
-    needsAndroidApplicationSelection(ext, ask) ||
-        ask { ext.effectiveApplySdkLevels.get() } ||
-        ask { ext.effectiveJvmTargetFor(KitePlatform.ANDROID).isPresent } ||
-        ask { ext.effectiveJvmToolchainFor(KitePlatform.ANDROID).isPresent }
-    )
+): Boolean = census.androidProjects.isNotEmpty() && ext.androidIntegrationGates.any(ask)
 
 /** True when a value has to go through the Kotlin Gradle plugin. */
 internal fun needsKgpIntegration(

@@ -41,6 +41,7 @@ public abstract class io/github/yuroyami/kiteconfig/KiteConfigAndroidExtension :
 	public fun <init> ()V
 	public final fun debug (Lorg/gradle/api/Action;)V
 	public abstract fun getCompileSdk ()Lorg/gradle/api/provider/Property;
+	public abstract fun getCompileSdkMinor ()Lorg/gradle/api/provider/Property;
 	public abstract fun getMinSdk ()Lorg/gradle/api/provider/Property;
 	public abstract fun getNdk ()Lorg/gradle/api/provider/Property;
 	public final fun getPlatform ()Lio/github/yuroyami/kiteconfig/KitePlatform;
@@ -48,6 +49,9 @@ public abstract class io/github/yuroyami/kiteconfig/KiteConfigAndroidExtension :
 	public final fun jvm (Lorg/gradle/api/Action;)V
 	public final fun locales (Lorg/gradle/api/Action;)V
 	public final fun logo (Lorg/gradle/api/Action;)V
+	public final fun sdk ()V
+	public final fun sdk (Ljava/lang/Integer;)V
+	public final fun sdk (Ljava/lang/Integer;Ljava/lang/Integer;)V
 	public final fun sdk (Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;)V
 	public static synthetic fun sdk$default (Lio/github/yuroyami/kiteconfig/KiteConfigAndroidExtension;Ljava/lang/Integer;Ljava/lang/Integer;Ljava/lang/Integer;ILjava/lang/Object;)V
 	public final fun splash (Lorg/gradle/api/Action;)V
@@ -128,12 +132,16 @@ public abstract class io/github/yuroyami/kiteconfig/KiteConfigExtension : io/git
 	public final fun getWeb ()Lio/github/yuroyami/kiteconfig/KiteConfigWebExtension;
 	public final fun ios (Lorg/gradle/api/Action;)V
 	public final fun jvm (Lorg/gradle/api/Action;)V
+	public fun jvmTargetFor (Lio/github/yuroyami/kiteconfig/KitePlatform;)Lorg/gradle/api/provider/Provider;
+	public fun jvmToolchainFor (Lio/github/yuroyami/kiteconfig/KitePlatform;)Lorg/gradle/api/provider/Provider;
 	public final fun locales (Lorg/gradle/api/Action;)V
+	public fun localesFor (Lio/github/yuroyami/kiteconfig/KitePlatform;)Lorg/gradle/api/provider/Provider;
 	public final fun logo (Lorg/gradle/api/Action;)V
 	public final fun modules (Lorg/gradle/api/Action;)V
 	public final fun optIns (Lorg/gradle/api/Action;)V
 	public final fun splash (Lorg/gradle/api/Action;)V
 	public final fun version (Lorg/gradle/api/Action;)V
+	public fun versionFor (Lio/github/yuroyami/kiteconfig/KitePlatform;)Lorg/gradle/api/provider/Provider;
 	public final fun web (Lorg/gradle/api/Action;)V
 }
 
@@ -152,9 +160,12 @@ public abstract class io/github/yuroyami/kiteconfig/KiteConfigIosExtension : io/
 	public final fun debug (Lorg/gradle/api/Action;)V
 	public abstract fun getAppDirectory ()Lorg/gradle/api/file/DirectoryProperty;
 	public abstract fun getAppIconDirectory ()Lorg/gradle/api/file/DirectoryProperty;
+	public abstract fun getNewSharedModuleName ()Lorg/gradle/api/provider/Property;
 	public abstract fun getPbxproj ()Lorg/gradle/api/file/RegularFileProperty;
 	public final fun getPlatform ()Lio/github/yuroyami/kiteconfig/KitePlatform;
 	public abstract fun getPodfile ()Lorg/gradle/api/file/RegularFileProperty;
+	public abstract fun getPreviousSharedModuleName ()Lorg/gradle/api/provider/Property;
+	public abstract fun getXcodeTargets ()Lorg/gradle/api/provider/ListProperty;
 	public final fun infoPlist (Lorg/gradle/api/Action;)V
 	public final fun locales (Lorg/gradle/api/Action;)V
 	public final fun logo (Lorg/gradle/api/Action;)V
@@ -217,6 +228,10 @@ public abstract interface class io/github/yuroyami/kiteconfig/KiteConfigValues {
 	public abstract fun getTargetSdk ()Lorg/gradle/api/provider/Provider;
 	public abstract fun getVersion ()Lorg/gradle/api/provider/Provider;
 	public abstract fun getVersionCode ()Lorg/gradle/api/provider/Provider;
+	public fun jvmTargetFor (Lio/github/yuroyami/kiteconfig/KitePlatform;)Lorg/gradle/api/provider/Provider;
+	public fun jvmToolchainFor (Lio/github/yuroyami/kiteconfig/KitePlatform;)Lorg/gradle/api/provider/Provider;
+	public fun localesFor (Lio/github/yuroyami/kiteconfig/KitePlatform;)Lorg/gradle/api/provider/Provider;
+	public fun versionFor (Lio/github/yuroyami/kiteconfig/KitePlatform;)Lorg/gradle/api/provider/Provider;
 }
 
 public final class io/github/yuroyami/kiteconfig/KiteConfigValuesKt {
@@ -280,6 +295,7 @@ public abstract class io/github/yuroyami/kiteconfig/KiteLocalesScope {
 public abstract class io/github/yuroyami/kiteconfig/KiteLogoScope {
 	public fun <init> ()V
 	public final fun color (Ljava/lang/String;)Lio/github/yuroyami/kiteconfig/LogoBackground;
+	public final fun foregroundScale (Ljava/lang/Number;)V
 	public abstract fun getBackground ()Lorg/gradle/api/provider/Property;
 	public abstract fun getEnabled ()Lorg/gradle/api/provider/Property;
 	public abstract fun getForeground ()Lorg/gradle/api/file/RegularFileProperty;
@@ -340,6 +356,7 @@ public abstract class io/github/yuroyami/kiteconfig/KiteSplashScope$DarkVariant 
 public abstract class io/github/yuroyami/kiteconfig/KiteVersionScope {
 	public fun <init> ()V
 	public abstract fun getRebuild ()Lorg/gradle/api/provider/Property;
+	public abstract fun getScheme ()Lorg/gradle/api/provider/Property;
 	public final fun scheme (Lio/github/yuroyami/kiteconfig/VersionCodeScheme;)V
 }
 

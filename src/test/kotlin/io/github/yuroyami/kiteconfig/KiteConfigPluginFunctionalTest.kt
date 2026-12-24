@@ -1128,6 +1128,7 @@ class KiteConfigPluginFunctionalTest {
             """
             plugins { id("io.github.yuroyami.kiteconfig") }
             kiteConfig {
+                modules { androidAppDirectory = file("androidApp") }
                 logo {
                     foreground = file("art/missing.png")
                     background = color("#FF5500")
@@ -1208,7 +1209,7 @@ class KiteConfigPluginFunctionalTest {
 
         write("build.gradle.kts", rootBuild("modules { androidApps(\":missing\") }"))
         val missing = runAndFail("help")
-        assertTrue(missing.output.contains("do not apply com.android.application: :missing"), missing.output)
+        assertTrue(missing.output.contains("names :missing, which this build does not include"), missing.output)
 
         write(
             "build.gradle.kts",
@@ -1845,7 +1846,7 @@ class KiteConfigPluginFunctionalTest {
     }
 
     @Test
-    fun `logo installation fails closed instead of writing into the root source tree`() {
+    fun `logo installation writes nothing when there is no Android application`() {
         writePng("art/fg.png", 8)
         write("settings.gradle.kts", "rootProject.name = \"fixture\"")
         // No Android application anywhere, and no explicit output directory.
@@ -1864,9 +1865,9 @@ class KiteConfigPluginFunctionalTest {
             """.trimIndent(),
         )
 
-        val failure = runAndFail("kiteInternalAndroidLogo")
+        val result = run("kiteInternalAndroidLogo")
 
-        assertTrue(failure.output.contains("Android application"), failure.output)
+        assertTrue(result.output.contains("no project applies com.android.application"), result.output)
         assertFalse(
             File(projectDir, "src/main/res").exists(),
             "the root project is not an Android app, so nothing may be written there",
@@ -2601,7 +2602,83 @@ class KiteConfigPluginFunctionalTest {
 
         // The real proof: both languages actually compile together.
         val compiled = run(":mixed:compileKotlin", ":mixed:compileJava")
-        assertTrue(compiled.output.contains("BUILD SUCCESSFUL") || compiled.output.isNotEmpty())
+        assertTrue(compiled.output.contains("BUILD SUCCESSFUL"), compiled.output)
+        listOf("java/main/com/example/Greeter.class", "kotlin/main/com/example/CallerKt.class").forEach { path ->
+            val header = File(projectDir, "mixed/build/classes/$path").readBytes()
+            assertEquals(61, header[7].toInt(), "$path is not Java 17 bytecode")
+        }
+    }
+
+    @Test
+    fun `a module cannot change the locales after they are read`() {
+        write("settings.gradle.kts", "rootProject.name = \"fixture\"\ninclude(\":late\")")
+        write(
+            "build.gradle.kts",
+            """
+            plugins { id("io.github.yuroyami.kiteconfig") }
+            kiteConfig { locales { tags = listOf("en", "fr") } }
+            """.trimIndent(),
+        )
+        write("late/build.gradle", "rootProject.extensions.getByName('kiteConfig').locales { enabled = false }")
+
+        val failure = runAndFail("help")
+        assertTrue(failure.output.contains("cannot be changed any further"), failure.output)
+    }
+
+    @Test
+    fun `a selector accepts every project name of Gradle and lists the real ones otherwise`() {
+        write("settings.gradle", "rootProject.name = 'fixture'\ninclude ':my app'")
+        fun build(shared: String) = write(
+            "build.gradle",
+            """
+            plugins {
+                id 'org.jetbrains.kotlin.multiplatform' apply false
+                id 'io.github.yuroyami.kiteconfig'
+            }
+            kiteConfig {
+                modules { shared = '$shared' }
+                buildConfig { enabled = true; packageName = 'demo'; includeIdentity = false }
+            }
+            """.trimIndent(),
+        )
+        write("my app/build.gradle", "plugins { id 'org.jetbrains.kotlin.multiplatform' }\nkotlin { jvm() }")
+
+        build(":my app")
+        run("help")
+
+        build(":myapp")
+        val failure = runAndFail("help")
+        assertTrue(failure.output.contains("names :myapp, which this build does not include"), failure.output)
+        assertTrue(failure.output.contains("Its projects are: :, :my app"), failure.output)
+    }
+
+    /** Groovy has no named arguments and writes a decimal as BigDecimal. */
+    @Test
+    fun `a Groovy script can set the levels, the scale and the lists`() {
+        write("settings.gradle", "rootProject.name = 'fixture'")
+        write(
+            "build.gradle",
+            """
+            plugins { id 'io.github.yuroyami.kiteconfig' }
+            kiteConfig {
+                android { sdk(26, 36) }
+                logo { foregroundScale 0.75 }
+                ios {
+                    xcodeTargets = ['Phone']
+                    xcodeTargets('Watch')
+                    previousSharedModuleName = 'shared'
+                    newSharedModuleName = 'Shared'
+                }
+            }
+            tasks.register('show') {
+                def text = "min=${'$'}{kiteConfig.minSdk.get()} target=${'$'}{kiteConfig.targetSdk.get()} " +
+                    "scale=${'$'}{kiteConfig.logo.foregroundScale.get()} targets=${'$'}{kiteConfig.ios.xcodeTargets.get()}"
+                doLast { println text }
+            }
+            """.trimIndent(),
+        )
+        val result = run("show")
+        assertTrue(result.output.contains("min=26 target=36 scale=0.75 targets=[Phone, Watch]"), result.output)
     }
 
     /** jvm { toolchain } used set() in afterEvaluate, so it replaced the module's own toolchain (#56). */
@@ -2830,6 +2907,7 @@ class KiteConfigPluginFunctionalTest {
         )
         writePng("art/fg.png", 64)
         writeSolidPng("art/ribbon.png", 64, 0xB00020)
+        File(projectDir, "iosApp/iosApp/Assets.xcassets").mkdirs()
 
         run("kiteInternalIosLogo")
 

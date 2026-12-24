@@ -29,8 +29,17 @@ public interface KiteConfigValues {
 
     // ------------------------------------------------------------------ version
 
-    /** The declared version string, for example `1.4.0`. */
+    /**
+     * The declared shared version, for example `1.4.0`, before any platform block overrides it.
+     * [versionFor] gives the version of one platform.
+     */
     public val version: Provider<String>
+
+    /**
+     * The version [platform] shows: its own `version`, or the shared one. For Android it is the
+     * name that belongs to [versionCode].
+     */
+    public fun versionFor(platform: KitePlatform): Provider<String> = version
 
     /** The resolved Android `versionCode` for this build. */
     public val versionCode: Provider<Int>
@@ -118,11 +127,29 @@ public interface KiteConfigValues {
      */
     public val canonicalLocales: Provider<List<String>>
 
-    /** The Java release level applied to JVM compilation. */
+    /**
+     * The locale tags of [platform]: its own list, or the shared one. It resolves as late as
+     * [canonicalLocales] does.
+     */
+    public fun localesFor(platform: KitePlatform): Provider<List<String>> = canonicalLocales
+
+    /**
+     * The shared Java release level for JVM compilation. It has no value when only a platform
+     * block sets one, so use [jvmTargetFor] for one platform.
+     */
     public val jvmTarget: Provider<Int>
 
-    /** The JDK major version the build uses, when `jvm { toolchain }` selected one. */
+    /** The Java release level of [platform]: its own, or the shared one. iOS has none of its own. */
+    public fun jvmTargetFor(platform: KitePlatform): Provider<Int> = jvmTarget
+
+    /**
+     * The shared JDK major version, when `jvm { toolchain }` selected one. [jvmToolchainFor]
+     * gives the JDK of one platform.
+     */
     public val jvmToolchain: Provider<Int>
+
+    /** The JDK major version of [platform]: its own, or the shared one. iOS has none of its own. */
+    public fun jvmToolchainFor(platform: KitePlatform): Provider<Int> = jvmToolchain
 
     /**
      * The selected shared KMP project path.

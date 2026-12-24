@@ -106,7 +106,11 @@ public abstract class KiteConfigAndroidExtension : KitePlatformExtension() {
 
 
 
-    /** Set any subset of the three SDK levels in one line. */
+    /**
+     * Set any subset of the three SDK levels in one line. A Groovy script has no named
+     * arguments here, so it can leave out the last ones only: `sdk(26, 36)`.
+     */
+    @JvmOverloads
     public fun sdk(min: Int? = null, target: Int? = null, compile: Int? = null) {
         min?.let(minSdk::set)
         target?.let(targetSdk::set)
@@ -122,6 +126,14 @@ public abstract class KiteConfigAndroidExtension : KitePlatformExtension() {
      * Default: unset, which leaves each module's own value alone.
      */
     public abstract val compileSdk: Property<Int>
+
+    /**
+     * Minor level of [compileSdk], for example 1 for API 36.1. It needs Android Gradle plugin 9.
+     *
+     * Default: unset. A module that already compiles against a minor level of the same
+     * [compileSdk] keeps it.
+     */
+    public abstract val compileSdkMinor: Property<Int>
 
     /**
      * Lowest API level the app runs on, written as `defaultConfig.minSdk` in

@@ -353,11 +353,13 @@ android {
 
 | Group | Values |
 | --- | --- |
-| Version | `version`, `versionCode`, `iosBuildNumber`, `iosMarketingVersion`, `desktopBuildNumber` |
+| Version | `version`, `versionFor(platform)`, `versionCode`, `iosBuildNumber`, `iosMarketingVersion`, `desktopBuildNumber` |
 | Identity | `appName`, `appNameFor(platform)`, `appId`, `appIdFor(platform)`, `debugAppNameFor(platform)`, `debugAppIdFor(platform)`, `androidApplicationId`, `iosBundleId`, `desktopBundleId` |
-| Build | `canonicalLocales`, `jvmTarget`, `jvmToolchain`, `resolvedSharedProjectPath`, `minSdk`, `targetSdk`, `compileSdk`, `ndk` |
+| Build | `canonicalLocales`, `localesFor(platform)`, `jvmTarget`, `jvmTargetFor(platform)`, `jvmToolchain`, `jvmToolchainFor(platform)`, `resolvedSharedProjectPath`, `minSdk`, `targetSdk`, `compileSdk`, `ndk` |
 
-`platform` is a `KitePlatform`: `ANDROID`, `IOS` or `DESKTOP`. The two `debug`
+`platform` is a `KitePlatform`: `ANDROID`, `IOS` or `DESKTOP`. `version`, `canonicalLocales`,
+`jvmTarget` and `jvmToolchain` are the shared values, so use the lookup when a
+platform block sets its own. The two `debug`
 lookups give the value of the debug build, which is the release value wherever
 `debug { }` sets nothing. Desktop has no debug build, so it always gets the
 release value.

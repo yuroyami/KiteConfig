@@ -137,12 +137,12 @@ class KiteConfigDiagnosticsTest {
 
     @Test
     fun `Android logo diagnostics require the installed launcher resource references`() {
-        val manifest = tempDir.resolve("AndroidManifest.xml")
-        fun finding(icon: String, roundIcon: String?): KiteConfigDiagnostic {
+        val manifest = tempDir.resolve("src/main/AndroidManifest.xml").apply { parentFile.mkdirs() }
+        fun finding(icon: String?, roundIcon: String?): KiteConfigDiagnostic {
             manifest.writeText(
                 """
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-                    <application android:icon="$icon"${roundIcon?.let { " android:roundIcon=\"$it\"" }.orEmpty()} />
+                    <application${icon?.let { " android:icon=\"$it\"" }.orEmpty()}${roundIcon?.let { " android:roundIcon=\"$it\"" }.orEmpty()} />
                 </manifest>
                 """.trimIndent(),
             )
@@ -155,11 +155,19 @@ class KiteConfigDiagnosticsTest {
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, stale.severity)
         assertTrue(stale.remediation!!.contains("@mipmap/ic_launcher"), stale.remediation)
 
-        val missingRound = finding("@mipmap/ic_launcher", null)
-        assertEquals(KiteConfigDiagnosticSeverity.WARNING, missingRound.severity)
-
         val aligned = finding("@mipmap/ic_launcher", "@mipmap/ic_launcher_round")
         assertEquals(KiteConfigDiagnosticSeverity.PASS, aligned.severity)
+
+        // The build adds the attributes that no manifest of the module names.
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, finding("@mipmap/ic_launcher", null).severity)
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, finding(null, null).severity)
+
+        // It leaves an attribute alone when another source set names it.
+        val flavor = tempDir.resolve("src/free/AndroidManifest.xml").apply { parentFile.mkdirs() }
+        flavor.writeText("""<manifest><application android:roundIcon="@mipmap/free" /></manifest>""")
+        assertEquals(KiteConfigDiagnosticSeverity.WARNING, finding("@mipmap/ic_launcher", null).severity)
+        flavor.writeText("""<manifest><application android:icon="@mipmap/free" /></manifest>""")
+        assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding(null, null).severity)
     }
 
     @Test

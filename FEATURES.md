@@ -67,13 +67,13 @@ supported.
 | `<platform> { version { publishedBuildNumber } }` | Unset | The highest number already shipped on that platform. The next one must beat it. |
 | `locales { tags }` | Discovered from the shared module's Compose resources | An explicit list replaces discovery. An explicitly empty list means no locales. |
 | `<topic> { enabled }` in a platform block | `true` for declared values | Turning it off stops the write and leaves the value readable. |
-| `skip(p)` / `only(p)` at the root | every platform found | The outer boundary. Exclusion wins over everything, and `only()` with no arguments is an error. |
+| `skip(p)` / `only(p)` at the root | every platform found | The outer boundary. Exclusion wins over everything. `only()` with no arguments is an error, and `skip()` with none changes nothing. |
 | `autoApply` | `false` | Ordinary builds change nothing you commit. `kiteApply` applies the plan when you run it. |
 | `android { sdk(...) }` | Not configured | SDK alignment runs exactly when at least one of `compileSdk`, `minSdk`, `targetSdk`, or `ndk` is set. |
 | `android { locales { filterResources } }` | `false` | Locales do not prune packaged Android resources unless you opt in. |
 | `logo { foreground }` | Unset | Setting it turns the topic on. Nothing is installed without art. |
 | `logo { background }` | Unset | One choice: `color("#RRGGBB")` or `image(file(...))`. |
-| `logo { foregroundScale }` | Each renderer's own ratio | A shared linear ratio in `(0, 1]`, overridable per platform. Unset, existing icons do not move. |
+| `logo { foregroundScale }` | Each renderer's own ratio | A shared linear ratio in `(0, 1]`, overridable per platform. Unset, existing icons do not move. In a Groovy script write `foregroundScale 0.75`, without the equals sign. |
 | `logo { overlay }` | Unset | A PNG drawn over the mark, at the same size and position. |
 | `debug { }` | Off | Each debug value is off until you set it, and applies only where the matching release value is applied. Android reads it for the `debug` build type, iOS for the `Debug` configuration. |
 | `android { debug { buildTypes } }` | `debug` | The build types that receive the debug values. |
@@ -83,7 +83,7 @@ supported.
 | `splash { dark }` | On once a dark value is set | A platform can drop it with `dark { enabled = false }`. |
 | `android { splash { theme } }` | Unset | The app theme the generated style inherits. |
 | `ios { infoPlist { proMotion } }` and `{ nonExemptEncryption }` | Unset | An unset key is left exactly as it is. |
-| `ios { xcodeTargets(...) }` | Empty | KiteConfig finds a sole application target. Naming one is needed only when several exist. |
+| `ios { xcodeTargets(...) }` | Empty | KiteConfig finds a sole application target. Naming one is needed only when several exist. Calls add up; `xcodeTargets = listOf(...)` replaces the list. |
 | `ios { renameSharedModule(...) }` | Not called | Podfile and Swift module-reference migration is off. |
 | `optIns` | Off | On once a marker is added, or with `enabled = true` for the built-in set alone. |
 | `buildConfig` | Off | On once a field is declared, or with `enabled = true` for identity-only output. |
@@ -306,7 +306,18 @@ Selectors tell KiteConfig exactly where a value or generated file belongs.
 Active selectors are validated and must contain unique entries. Unknown
 projects, projects with the wrong plugin, ambiguous apps, ambiguous Xcode
 targets, and attempts to assign one bundle ID to multiple apps fail with a clear
-error. Two or more KMP projects also fail when `modules.shared` is not set.
+error. With two or more KMP projects, `buildConfig`, the Kotlin/Native opt-ins and
+the web worker fail when `modules.shared` is not set and they name no project of
+their own. Locale discovery then has no module to read, and the build prints a
+warning when one of the modules holds translated resources.
+
+A platform that the project does not have is left out. The Android icons need an
+Android application, `modules.androidApps` or `modules.androidAppDirectory`. The
+iOS icons need the Xcode project, the asset catalog or a path that you set in
+`ios { }`. Without them `kiteApply` skips the icons and prints one line.
+
+With configure on demand, Gradle does not configure every project, so the shared
+module cannot be detected. `buildConfig` and the web worker need it by name there.
 
 The root project participates in project discovery. A selected value can point
 to the root project when the root applies the required platform plugin.
@@ -406,11 +417,20 @@ entries.
 
 App-scoped identity values are applied during AGP DSL finalization, after the
 module's own `android {}` block. A value declared in `kiteConfig { }` therefore wins.
-Leaving a value unset preserves the module's value.
+Leaving a value unset preserves the module's value. The build prints one warning
+that names the module values it replaced. It cannot name the Java source and target
+compatibility, because the Android plugin does not let it read them at that point.
+
+They go to `defaultConfig`, so a product flavor that sets `applicationId`,
+`versionCode` or `versionName` still wins over them. The build prints a warning
+that names those flavor values.
 
 SDK levels and the NDK version live in `android { }`. Use `android.ndk` for the
 NDK. Alignment runs only for the values you actually set; leave them unset to
-leave the module's own values alone.
+leave the module's own values alone. `android.compileSdkMinor` adds a minor level,
+for example `compileSdk = 36` and `compileSdkMinor = 1` for API 36.1. It needs
+Android Gradle plugin 9. Without it a module that already compiles against a minor
+level of the same `compileSdk` keeps that level.
 
 `jvm { target }` is the shared bytecode level. It aligns Java and Kotlin together in
 classic Android modules and Kotlin JVM targets in detected Kotlin
@@ -698,9 +718,13 @@ change qualified, testable, implementation-only, or bridging-header imports.
 The icon installers and their platform consumers form one contract. Installing
 files does not prove that the app uses them.
 
-The Android application manifest remains user-owned. It must point to
-`@mipmap/ic_launcher` and, when used,
-`@mipmap/ic_launcher_round`.
+KiteConfig never edits the Android application manifest. When the manifest names
+no icon, the generated manifest overlay sets `android:icon` to
+`@mipmap/ic_launcher` and `android:roundIcon` to `@mipmap/ic_launcher_round`. It
+sets each one only when the resource exists, so a build before the first
+`kiteApply` passes. An icon that a manifest under `src/` names is kept, so it
+must point to the installed resource. A module whose main manifest is not at
+`src/main/AndroidManifest.xml` keeps full control.
 
 The selected Xcode app target must define
 `ASSETCATALOG_COMPILER_APPICON_NAME` for the configured catalog, which is

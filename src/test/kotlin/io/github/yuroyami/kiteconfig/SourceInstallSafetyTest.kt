@@ -167,6 +167,7 @@ class SourceInstallSafetyTest {
                 val makeArt = tasks.register<MakeArt>("makeArt") { out.set(layout.buildDirectory.file("art/logo.png")) }
             """.trimIndent(),
         )
+        iosIcons.parentFile.mkdirs()
         run("help")
 
         val result = runner("kiteInternalAndroidLogo", "kiteInternalIosLogo", "--configuration-cache").build()

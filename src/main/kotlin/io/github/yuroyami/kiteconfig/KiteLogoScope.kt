@@ -96,6 +96,12 @@ public abstract class KiteLogoScope {
      */
     public abstract val overlay: RegularFileProperty
 
+    /**
+     * Sets [foregroundScale] from any number. A decimal in a Groovy script is a `BigDecimal`,
+     * which the property does not take: write `foregroundScale 0.75` there.
+     */
+    public fun foregroundScale(scale: Number): Unit = foregroundScale.set(scale.toDouble())
+
     /** Deliver the icon to this platform. Default: on once [foreground] is set. */
     public abstract val enabled: Property<Boolean>
 
