@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteconfig.core
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -15,7 +16,7 @@ class IoWorkerGenTest {
     @Test
     fun `exposes the suspend offload entry point`() {
         val src = generateIoWorkerSource("kiteconfig.generated")
-        assertTrue(src.contains("suspend fun kiteConfigOffload(jobJs: String, payload: String): String"))
+        assertTrue(src.contains("public suspend fun kiteConfigOffload(jobJs: String, payload: String): String"))
         assertTrue(src.contains("timeoutMillis: Long"))
         assertTrue(src.contains("KITE_CONFIG_DEFAULT_TIMEOUT_MILLIS = 30_000L"))
     }
@@ -87,6 +88,64 @@ class IoWorkerGenTest {
         // The old form stringified the ErrorEvent to "[object ErrorEvent]".
         assertTrue(src.contains("event.message"))
         assertTrue(src.contains("worker script failed to load or crashed"))
+    }
+
+    /** The bootstrap that the generated Kotlin builds, for the job in the JavaScript variable `jobJs`. */
+    private fun bootstrapExpression(): String {
+        val body = generateIoWorkerSource("kiteconfig.generated")
+            .substringAfter("private fun workerBootstrap(jobJs: String): String =\n")
+            .substringBefore("\n\n")
+        // Double-quoted parts joined with + read the same in Kotlin and in JavaScript.
+        assertTrue(body.trimEnd().endsWith("\"};\""), body)
+        return body
+    }
+
+    /** Runs [job] in the generated worker with node, and returns its reply as `ok|text`. */
+    private fun runWorker(job: String, payload: String = "1"): String {
+        val script = """
+            const jobJs = ${kotlinStringLiteral(job)};
+            const source = ${bootstrapExpression()};
+            const self = { postMessage: r => console.log(r.id + '|' + r.ok + '|' + (r.ok ? r.result : r.error)) };
+            new Function('self', source)(self);
+            self.onmessage({ data: { id: 7, payload: ${kotlinStringLiteral(payload)} } });
+        """.trimIndent()
+        val process = try {
+            ProcessBuilder("node", "-e", script).redirectErrorStream(true).start()
+        } catch (_: java.io.IOException) {
+            org.junit.jupiter.api.Assumptions.abort<Process>("node is not installed")
+        }
+        process.outputStream.close()
+        return process.inputStream.bufferedReader().readText().trim()
+    }
+
+    @Test
+    fun `a job may end with a comment or a semicolon`() {
+        listOf(
+            "(n) => '' + (+n + 1)",
+            "(n) => '' + (+n + 1) // add one",
+            "(n) => '' + (+n + 1);",
+            "(n) => '' + (+n + 1); // add one",
+            "// add one\nfunction (n) { return +n + 1; } /* done */ ;\n",
+            "async (n) => +n + 1",
+        ).forEach { job -> assertEquals("7|true|2", runWorker(job), job) }
+    }
+
+    @Test
+    fun `a job that is no function gives a clear error`() {
+        assertTrue(runWorker("42").startsWith("7|false|TypeError: jobJs must be a function expression"), runWorker("42"))
+    }
+
+    @Test
+    fun `an error arrives with its message in every browser`() {
+        // Firefox and Safari: the stack holds only the call frames.
+        val frames = "() => { const e = new RangeError('too big'); e.stack = 'job@blob:1:2'; throw e; }"
+        assertEquals("7|false|RangeError: too big\njob@blob:1:2", runWorker(frames))
+        // Chrome: the stack starts with the message, which must not come twice.
+        val chrome = runWorker("() => { throw new RangeError('too big'); }")
+        assertTrue(chrome.startsWith("7|false|RangeError: too big\n"), chrome)
+        assertEquals(1, chrome.split("too big").size - 1, chrome)
+        assertEquals("7|false|plain text", runWorker("() => { throw 'plain text'; }"))
+        assertEquals("7|false|null", runWorker("() => { throw null; }"))
     }
 
     @Test

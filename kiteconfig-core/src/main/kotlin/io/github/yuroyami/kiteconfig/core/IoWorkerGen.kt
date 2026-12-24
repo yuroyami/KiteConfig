@@ -59,16 +59,22 @@ private fun makeBlobWorker(script: String): dynamic =
 // Protocol v2: request { id, payload } -> reply { id, ok, result | error }.
 // jobJs is intentionally inserted as a function expression. It is code, not a
 // serialization format, and callers must never derive it from untrusted input.
+// It stands on its own lines and without parentheses, so it can end with a semicolon or
+// a line comment. Firefox and Safari leave the
+// error message out of err.stack, so the message goes first.
 private fun workerBootstrap(jobJs: String): String =
     "self.onmessage = async function(e) {" +
     "  var id = e.data.id;" +
     "  try {" +
-    "    var job = (" + jobJs + ");" +
+    "    var job =\n" + jobJs + "\n;" +
     "    if (typeof job !== 'function') throw new TypeError('jobJs must be a function expression');" +
     "    var result = await job(e.data.payload);" +
     "    self.postMessage({ id: id, ok: true, result: '' + result });" +
     "  } catch (err) {" +
-    "    self.postMessage({ id: id, ok: false, error: String((err && err.stack) || err) });" +
+    "    var text = String(err);" +
+    "    var stack = err && err.stack ? String(err.stack) : '';" +
+    "    if (stack) text = stack.indexOf(text) === 0 ? stack : text + '\\n' + stack;" +
+    "    self.postMessage({ id: id, ok: false, error: text });" +
     "  }" +
     "};"
 
@@ -79,7 +85,7 @@ private fun workerBootstrap(jobJs: String): String =
  * This overload preserves the original two-argument API. Use the three-argument
  * overload when the job has a deliberate timeout budget.
  */
-suspend fun kiteConfigOffload(jobJs: String, payload: String): String =
+public suspend fun kiteConfigOffload(jobJs: String, payload: String): String =
     kiteConfigOffload(jobJs, payload, KITE_CONFIG_DEFAULT_TIMEOUT_MILLIS)
 
 /**
@@ -92,7 +98,7 @@ suspend fun kiteConfigOffload(jobJs: String, payload: String): String =
  * @throws UnsupportedOperationException outside a browser Worker environment
  * @throws kotlinx.coroutines.TimeoutCancellationException when the timeout expires
  */
-suspend fun kiteConfigOffload(jobJs: String, payload: String, timeoutMillis: Long): String {
+public suspend fun kiteConfigOffload(jobJs: String, payload: String, timeoutMillis: Long): String {
     require(jobJs.isNotBlank()) { "jobJs must be a non-blank trusted JavaScript function expression." }
     require(timeoutMillis > 0L) { "timeoutMillis must be greater than zero; got " + timeoutMillis }
     if (!browserWorkerApisAvailable()) {
@@ -122,7 +128,11 @@ suspend fun kiteConfigOffload(jobJs: String, payload: String, timeoutMillis: Lon
                     closed = true
                     worker.onmessage = null
                     worker.onerror = null
-                    runCatching { worker.terminate() }
+                    try {
+                        worker.terminate()
+                    } catch (_: Throwable) {
+                        // The worker is gone already.
+                    }
                 }
             }
 
