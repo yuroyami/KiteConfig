@@ -175,7 +175,7 @@ internal object KiteOperationPlanner {
         }
         if (KiteOperation.IOS_SPLASH in operations || KiteOperation.IOS_SPLASH_REMOVAL in operations) {
             val assets = ext.effectiveIosAppIconDirectory.get().asFile.parentFile
-            iosSplashOwnedPaths(assets, ext.effectiveSplashDarkImage.isPresent).forEach { add(it.path) }
+            iosSplashOwnedPaths(assets, ext.effectiveSplashDarkImageFor(KitePlatform.IOS).isPresent).forEach { add(it.path) }
             val identity = iosSplashCatalogIdentity(root.projectDir, assets)
             add(iosSplashManifestFile(assets, identity).path)
         }

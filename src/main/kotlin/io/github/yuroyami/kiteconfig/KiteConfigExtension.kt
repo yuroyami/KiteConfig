@@ -243,33 +243,19 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
             .orElse(splash.backgroundColor)
             .orElse(effectiveLogoBackgroundColorFor(p))
 
-    /** Dark resources are produced once a dark value exists, unless a platform declines. */
-    internal fun splashDarkEnabledFor(p: KitePlatform): Provider<Boolean> {
-        val declared = effectiveSplashDarkImageFor(p).map { true }
-            .orElse(effectiveSplashDarkColorFor(p).map { true })
-            .orElse(false)
-        return platformExtension(p).splashDetails.dark.enabled
-            .orElse(splash.dark.enabled)
-            .orElse(declared)
-    }
-
+    /** The dark image for [p]. Absent when none is set, or when `dark { enabled = false }` turns it off there. */
     internal fun effectiveSplashDarkImageFor(p: KitePlatform): Provider<org.gradle.api.file.RegularFile> =
-        platformExtension(p).splashDetails.dark.image.orElse(splash.dark.image)
+        whenSplashDark(p, platformExtension(p).splashDetails.dark.image.orElse(splash.dark.image))
 
+    /** The dark plate for [p], under the same rule as [effectiveSplashDarkImageFor]. */
     internal fun effectiveSplashDarkColorFor(p: KitePlatform): Provider<String> =
-        platformExtension(p).splashDetails.dark.backgroundColor.orElse(splash.dark.backgroundColor)
+        whenSplashDark(p, platformExtension(p).splashDetails.dark.backgroundColor.orElse(splash.dark.backgroundColor))
 
-    internal val effectiveSplashImage: Provider<org.gradle.api.file.RegularFile>
-        get() = effectiveSplashImageFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashColor: Provider<String>
-        get() = effectiveSplashColorFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashDarkImage: Provider<org.gradle.api.file.RegularFile>
-        get() = effectiveSplashDarkImageFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashDarkColor: Provider<String>
-        get() = effectiveSplashDarkColorFor(KitePlatform.ANDROID)
+    private fun <T : Any> whenSplashDark(p: KitePlatform, value: Provider<T>): Provider<T> =
+        platformExtension(p).splashDetails.dark.enabled
+            .orElse(splash.dark.enabled)
+            .orElse(true)
+            .flatMap { enabled -> if (enabled) value else providers.provider<T> { null } }
 
     internal val effectiveSplashAndroidTheme: Provider<String>
         get() = android.androidSplash.theme

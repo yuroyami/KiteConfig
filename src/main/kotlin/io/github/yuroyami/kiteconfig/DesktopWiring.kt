@@ -329,8 +329,8 @@ internal object DesktopWiring {
         }
 
         val splashTask = project.tasks.register<GenerateDesktopSplashTask>("kiteInternalDesktopSplash") {
-            image.set(ext.effectiveSplashImage)
-            backgroundColor.set(ext.effectiveSplashColor)
+            image.set(ext.effectiveSplashImageFor(KitePlatform.DESKTOP))
+            backgroundColor.set(ext.effectiveSplashColorFor(KitePlatform.DESKTOP))
             outputDir.set(project.layout.buildDirectory.dir(SPLASH_OUTPUT_DIR))
         }
 

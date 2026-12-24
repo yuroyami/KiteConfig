@@ -238,10 +238,10 @@ internal fun wireAndroidSplash(project: Project, ext: KiteConfigExtension, resil
     // Registered, not realized. Gradle only configures a task something asks for,
     // so a failing provider behind a splash that is off never runs.
     val splashTask = project.tasks.register<GenerateAndroidSplashTask>("kiteInternalAndroidSplash") {
-        image.set(ext.effectiveSplashImage)
-        darkImage.set(ext.effectiveSplashDarkImage)
-        backgroundColor.set(ext.effectiveSplashColor)
-        darkBackgroundColor.set(ext.effectiveSplashDarkColor)
+        image.set(ext.effectiveSplashImageFor(KitePlatform.ANDROID))
+        darkImage.set(ext.effectiveSplashDarkImageFor(KitePlatform.ANDROID))
+        backgroundColor.set(ext.effectiveSplashColorFor(KitePlatform.ANDROID))
+        darkBackgroundColor.set(ext.effectiveSplashDarkColorFor(KitePlatform.ANDROID))
         theme.set(ext.effectiveSplashAndroidTheme)
         outputDir.set(project.layout.buildDirectory.dir("generated/kiteconfig/splash-res"))
     }
