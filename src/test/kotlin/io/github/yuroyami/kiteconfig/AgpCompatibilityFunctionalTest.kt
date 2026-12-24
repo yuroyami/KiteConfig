@@ -1141,6 +1141,100 @@ class AgpCompatibilityFunctionalTest {
     }
 
 
+    /**
+     * Configures one `:app` module and nothing else, so no Android SDK is needed.
+     *
+     * [assertions] is Groovy that runs when every project is configured. It sees the Android
+     * extension as `androidExt` and its default config as `dc`.
+     */
+    private fun appRunner(
+        agpVersion: String,
+        kiteConfig: String,
+        appAndroid: String = "",
+        appScript: String = "",
+        assertions: String = "",
+        rootPlugins: String = "id 'com.android.application' version '$agpVersion' apply false",
+        appPlugins: String = "id 'com.android.application'",
+        gradleProperties: String = "",
+    ): GradleRunner {
+        publishPluginFixture()
+        write(
+            "settings.gradle",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri(file('plugin-repository')) }
+                    google()
+                    mavenCentral()
+                    gradlePluginPortal()
+                }
+            }
+            dependencyResolutionManagement {
+                repositories {
+                    google()
+                    mavenCentral()
+                }
+            }
+            rootProject.name = 'app-fixture'
+            include ':app'
+            """.trimIndent(),
+        )
+        write("gradle.properties", gradleProperties)
+        write(
+            "build.gradle",
+            "plugins {\n$rootPlugins\nid 'io.github.yuroyami.kiteconfig' version 'test-fixture'\n}\n" +
+                "kiteConfig {\n${kiteConfig.trimIndent()}\n}\n",
+        )
+        write(
+            "app/build.gradle",
+            "plugins {\n$appPlugins\n}\n${appScript.trimIndent()}\n" +
+                "android {\nnamespace = 'fixture.app'\ncompileSdk = 36\n${appAndroid.trimIndent()}\n}\n" +
+                "gradle.projectsEvaluated {\nproject.with {\n" +
+                "def androidExt = project.extensions.getByName('android')\ndef dc = androidExt.defaultConfig\n" +
+                "${assertions.trimIndent()}\nprintln 'APP_FIXTURE_OK'\n}\n}\n",
+        )
+        write("app/src/main/AndroidManifest.xml", "<manifest/>")
+        System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }?.let { sdkDir ->
+            write("local.properties", "sdk.dir=${sdkDir.replace("\\", "\\\\")}")
+        }
+        return GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withGradleVersion(if (agpVersion.startsWith("8.")) "8.9" else "9.9.3")
+            .withArguments("--stacktrace", "help")
+    }
+
+    @Test
+    fun `an identifier of the android block alone reaches the app on both adapters`() {
+        listOf("8.5.2", "9.5.3").forEach { agpVersion ->
+            val result = appRunner(
+                agpVersion = agpVersion,
+                kiteConfig = "android { appId = 'dev.only.android' }",
+                assertions = "assert dc.applicationId == 'dev.only.android' : dc.applicationId",
+            ).build()
+            assertTrue(result.output.contains("APP_FIXTURE_OK"), result.output)
+        }
+    }
+
+    /** Only the Android plugin in the root plugins block is visible to KiteConfig. */
+    @Test
+    fun `an Android value that cannot be applied stops the build`() {
+        val values = listOf(
+            "android { appName = 'Droid' }",
+            "android { appId = 'dev.only.android' }",
+            "appId = 'dev.only.android'\nandroid { debug { appId { suffix = '.debug' } } }",
+            "splash { enabled = true }",
+        )
+        values.forEach { value ->
+            val failure = appRunner(
+                agpVersion = "9.5.3",
+                kiteConfig = value,
+                rootPlugins = "",
+                appPlugins = "id 'com.android.application' version '9.5.3'",
+            ).buildAndFail()
+            assertTrue(failure.output.contains("isolated in a sibling classloader"), "$value\n${failure.output}")
+        }
+    }
+
     private fun writeKgpBuildConfigFixture(kgpVersion: String = "2.4.0") {
         publishPluginFixture()
         write(

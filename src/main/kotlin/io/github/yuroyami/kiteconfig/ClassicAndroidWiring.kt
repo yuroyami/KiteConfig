@@ -61,7 +61,7 @@ internal object ClassicAndroidWiring {
 
             if (receivesAppScopedValues) {
                 project.wireValueGroup(resilient, "applicationId") {
-                    if (ext.appIdFlowsTo(KitePlatform.ANDROID).get() && ext.appId.isPresent) {
+                    if (ext.appIdReaches(KitePlatform.ANDROID)) {
                         val applied = ext.androidApplicationId.get()
                         drift.observe("applicationId", dc.applicationId, applied)
                         dc.applicationId = applied

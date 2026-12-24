@@ -445,27 +445,13 @@ public class KiteConfigPlugin : Plugin<Project> {
                 androidAppDirectories.set(manifestDirectories.map { it.path })
             }
             fun diagnosticBoolean(value: () -> Boolean): Boolean = runCatching(value).getOrDefault(false)
-            val diagnosticNeedsAndroidIntegration = detectedAndroidProjects.isNotEmpty() && (
-                diagnosticBoolean { ext.appNameFlowsAnywhere().get() && ext.effectiveAppName.isPresent } ||
-                    diagnosticBoolean { ext.appIdFlowsAnywhere().get() && ext.appId.isPresent } ||
-                    diagnosticBoolean {
-                        ext.effectivePropagateVersion.get() &&
-                            (ext.effectiveVersionFor(KitePlatform.ANDROID).isPresent || ext.effectiveAndroidVersionCode.isPresent)
-                    } ||
-                    diagnosticBoolean { ext.effectiveApplySdkLevels.get() && listOf(
-                        ext.android.compileSdk,
-                        ext.android.minSdk,
-                        ext.android.targetSdk,
-                        ext.android.ndk,
-                    ).any { it.isPresent } } ||
-                    diagnosticBoolean { ext.effectiveJvmTarget.isPresent } ||
-                    diagnosticBoolean { ext.effectiveFilterAndroidResources.get() }
-                )
+            val diagnosticNeedsAndroidIntegration = detectedAndroidProjects.isNotEmpty() &&
+                ext.androidIntegrationGates.any { diagnosticBoolean(it) }
             val diagnosticNeedsKgpIntegration =
                 diagnosticBoolean { ext.effectiveNativeOptInsEnabled.get() } ||
                     diagnosticBoolean { ext.effectiveIoWorkerEnabled.get() } ||
                     diagnosticBoolean { ext.effectiveBuildConfigEnabled.get() } ||
-                    (diagnosticBoolean { ext.effectiveJvmTarget.isPresent } &&
+                    (diagnosticBoolean { ext.anyJvmValueDeclared } &&
                         (detectedKmpProjects.isNotEmpty() || detectedKotlinJvmProjects.isNotEmpty()))
             // Read-only reflection, safe to run ahead of the resilient-diagnostic early
             // return below: doctor/check need the desktop-app census regardless of
@@ -521,27 +507,22 @@ public class KiteConfigPlugin : Plugin<Project> {
                 )
                 ext.android.ndk.orNull?.let(::validateNdkVersion)
             }
-            if (detectedAndroidApplications.isNotEmpty() && ext.effectivePropagateVersion.get()) {
+            if (detectedAndroidApplications.isNotEmpty() && ext.versionFlowsTo(KitePlatform.ANDROID).get()) {
                 ext.android.versionDetails.publishedBuildNumber.orNull?.let { published ->
                     validatePublishedVersionCode(ext.effectiveAndroidVersionCode.orNull, published)
                 }
             }
-            if (ext.effectiveSyncIos.get() && ext.effectivePropagateVersion.get()) {
+            if (ext.versionFlowsTo(KitePlatform.IOS).get()) {
                 ext.ios.versionDetails.publishedBuildNumber.orNull?.let { published ->
                     validatePublishedBuildNumber(ext.effectiveIosBuildNumber.orNull, published)
                 }
             }
-            if (detectedDesktopApplications.isNotEmpty() && ext.effectivePropagateVersion.get()) {
+            if (detectedDesktopApplications.isNotEmpty() && ext.versionFlowsTo(KitePlatform.DESKTOP).get()) {
                 ext.desktop.versionDetails.publishedBuildNumber.orNull?.let { published ->
                     validatePublishedBuildNumber(ext.effectiveDesktopBuildNumber.orNull, published, platform = "desktop")
                 }
             }
-            val needsApplicationSelection =
-                (ext.appNameFlowsAnywhere().get() && ext.effectiveAppName.isPresent) ||
-                    (ext.appIdFlowsAnywhere().get() && ext.appId.isPresent) ||
-                    (ext.effectivePropagateVersion.get() &&
-                        (ext.effectiveVersionFor(KitePlatform.ANDROID).isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
-                    ext.effectiveFilterAndroidResources.get()
+            val needsApplicationSelection = ext.androidAppValueGates.any { it() }
             val usesApplicationSelection = needsApplicationSelection || ext.effectiveAndroidLogoInstall.get()
             val selectedApplications = if (usesApplicationSelection) {
                 ext.effectiveAndroidApps.get()
@@ -564,7 +545,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                                 "apply com.android.application: ${unknown.sorted().joinToString()}."
                         )
                     }
-                    if (selectedApplications.size > 1 && ext.appIdFlowsAnywhere().get() && ext.appId.isPresent) {
+                    if (selectedApplications.size > 1 && ext.appIdReaches(KitePlatform.ANDROID)) {
                         throw GradleException(
                             "kiteConfig refuses to assign one Android applicationId to multiple selected apps " +
                                 "(${selectedApplications.joinToString()}). Select one app, or set " +
@@ -621,21 +602,8 @@ public class KiteConfigPlugin : Plugin<Project> {
                     )
             }
 
-            val needsAndroidIntegration = detectedAndroidProjects.isNotEmpty() && (
-                (ext.appNameFlowsAnywhere().get() && ext.effectiveAppName.isPresent) ||
-                    (ext.appIdFlowsAnywhere().get() && ext.appId.isPresent) ||
-                    (ext.effectivePropagateVersion.get() &&
-                        (ext.effectiveVersionFor(KitePlatform.ANDROID).isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
-                    (ext.effectiveApplySdkLevels.get() && listOf(
-                        ext.android.compileSdk,
-                        ext.android.minSdk,
-                        ext.android.targetSdk,
-                        ext.android.ndk,
-                    ).any { it.isPresent }) ||
-                    ext.effectiveJvmTargetFor(KitePlatform.ANDROID).isPresent ||
-                    ext.effectiveJvmToolchainFor(KitePlatform.ANDROID).isPresent ||
-                    ext.effectiveFilterAndroidResources.get()
-                )
+            val needsAndroidIntegration = detectedAndroidProjects.isNotEmpty() &&
+                ext.androidIntegrationGates.any { it() }
             if (needsAndroidIntegration && androidProjectsWithoutSharedClassloader.isNotEmpty()) {
                 throw GradleException(
                     "kiteConfig cannot configure requested Android integrations in " +
@@ -1093,7 +1061,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             )
             propagateVersion.set(ext.versionFlowsTo(KitePlatform.IOS))
             propagateAppName.set(ext.effectiveAppNameFor(KitePlatform.IOS).map { ext.appNameFlowsTo(KitePlatform.IOS).get() }.orElse(false))
-            propagateBundleId.set(ext.appId.map { ext.appIdFlowsTo(KitePlatform.IOS).get() }.orElse(false))
+            propagateBundleId.set(ext.iosBundleId.map { ext.appIdFlowsTo(KitePlatform.IOS).get() }.orElse(false))
             propagateLocaleList.set(
                 ext.canonicalLocalesFor(KitePlatform.IOS).map { it.isNotEmpty() && ext.localesFlowsTo(KitePlatform.IOS).get() }
             )
@@ -1236,10 +1204,9 @@ public class KiteConfigPlugin : Plugin<Project> {
             desktopUpgradeCode.set(root.resilientValue {
                 if (ext.effectiveDesktopEnabled.get() &&
                     ext.desktop.deriveUpgradeUuid.getOrElse(false) &&
-                    ext.appIdFlowsTo(KitePlatform.DESKTOP).get() &&
-                    ext.appId.isPresent
+                    ext.appIdReaches(KitePlatform.DESKTOP)
                 ) {
-                    deriveUpgradeUuid(ext.appId.get())
+                    deriveUpgradeUuid(ext.upgradeUuidSeed.get())
                 } else {
                     null
                 }
@@ -1579,18 +1546,17 @@ public class KiteConfigPlugin : Plugin<Project> {
                 // Validate the resolved model once, before any explicit mutation task runs.
                 val buildConfigIdentity = ext.effectiveBuildConfigEnabled.get() && ext.buildConfig.includeIdentity.get()
                 val usesAppName = ext.appNameFlowsAnywhere().get() || buildConfigIdentity
-                val usesBundleId = ext.appIdFlowsAnywhere().get() || buildConfigIdentity
                 val usesVersion = ext.effectivePropagateVersion.get() || buildConfigIdentity
                 val usesLocaleModel = ext.localesFlowsAnywhere().get() || ext.effectiveFilterAndroidResources.get() || buildConfigIdentity
                 val usesSharedSelection = ext.effectiveBuildConfigEnabled.get() || ext.effectiveNativeOptInsEnabled.get() ||
                     ext.effectiveIoWorkerEnabled.get() || usesLocaleModel
                 val usesAndroidApplicationSelection =
-                    (ext.appNameFlowsAnywhere().get() && ext.effectiveAppName.isPresent) ||
-                        (ext.appIdFlowsAnywhere().get() && ext.appId.isPresent) ||
-                        (ext.effectivePropagateVersion.get() &&
-                            (ext.effectiveVersionFor(KitePlatform.ANDROID).isPresent || ext.effectiveAndroidVersionCode.isPresent)) ||
-                        ext.effectiveFilterAndroidResources.get() || ext.effectiveAndroidLogoInstall.get()
+                    ext.effectiveAndroidLogoInstall.get() || ext.androidAppValueGates.any { it() }
                 if (usesAppName) ext.effectiveAppName.orNull?.let(::validateAppName)
+                // A platform can show its own name, so each one gets the same check.
+                KitePlatform.entries.filter(ext::appNameReaches).forEach { platform ->
+                    validateAppName(ext.effectiveAppNameFor(platform).get())
+                }
                 if (usesVersion) {
                     ext.effectiveVersion.orNull?.let(::validateVersionName)
                     // A platform can show its own version, so each one gets the same check.
@@ -1598,7 +1564,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                         ext.effectiveVersionFor(platform).orNull?.let(::validateVersionName)
                     }
                 }
-                if ((ext.effectivePropagateVersion.get() || buildConfigIdentity) &&
+                if ((ext.versionFlowsTo(KitePlatform.ANDROID).get() || buildConfigIdentity) &&
                     ext.effectiveVersion.isPresent && !ext.effectiveAndroidVersionCode.isPresent
                 ) {
                     ext.effectiveAndroidVersionCode.get()
@@ -1612,15 +1578,13 @@ public class KiteConfigPlugin : Plugin<Project> {
                 if (ext.versionFlowsTo(KitePlatform.ANDROID).get() || buildConfigIdentity) {
                     ext.effectiveAndroidVersionCode.orNull?.let(::validateVersionCode)
                 }
-                if (ext.appId.isPresent) {
-                    if (ext.appIdFlowsTo(KitePlatform.ANDROID).get() || buildConfigIdentity) {
-                        validateAndroidApplicationId(ext.androidApplicationId.get())
-                    }
-                    if (ext.appIdFlowsTo(KitePlatform.IOS).get() || buildConfigIdentity) {
-                        validateAppleBundleId(ext.iosBundleId.get())
-                    }
+                if (ext.appIdFlowsTo(KitePlatform.ANDROID).get() || buildConfigIdentity) {
+                    ext.androidApplicationId.orNull?.let(::validateAndroidApplicationId)
                 }
-                if (ext.effectiveSyncIos.get() && ext.effectivePropagateVersion.get()) {
+                if (ext.appIdFlowsTo(KitePlatform.IOS).get() || buildConfigIdentity) {
+                    ext.iosBundleId.orNull?.let(::validateAppleBundleId)
+                }
+                if (ext.versionFlowsTo(KitePlatform.IOS).get()) {
                     ext.effectiveIosMarketingVersion.orNull?.let(::validateAppleMarketingVersion)
                     ext.effectiveIosBuildNumber.orNull?.let(::validateAppleBuildNumber)
                 }
@@ -1643,7 +1607,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                     ) {
                         throw GradleException("kiteConfig { ios { xcodeTargets } } must contain unique, non-blank names without controls.")
                     }
-                    if (iosTargetNames.size > 1 && ext.appIdFlowsAnywhere().get() && ext.appId.isPresent) {
+                    if (iosTargetNames.size > 1 && ext.appIdReaches(KitePlatform.IOS)) {
                         throw GradleException(
                             "kiteConfig refuses to assign one Apple bundle identifier to multiple application targets " +
                                 "(${iosTargetNames.joinToString()}). Select one target, or stop the id flowing to iOS " +
@@ -1669,7 +1633,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                         if (!ext.effectiveAppName.isPresent) add("appName")
                         if (!ext.effectiveVersion.isPresent) add("version")
                         if (!ext.effectiveAndroidVersionCode.isPresent) add("version or ${buildNumberProperty("android")}")
-                        if (!ext.appId.isPresent) add("appId")
+                        if (!ext.androidApplicationId.isPresent || !ext.iosBundleId.isPresent) add("appId")
                     }
                     if (missing.isNotEmpty()) {
                         throw GradleException(
@@ -1756,45 +1720,19 @@ public class KiteConfigPlugin : Plugin<Project> {
                         "kiteConfig { ios { debug { configurations } } } must contain unique, non-blank names without controls.",
                     )
                 }
-                // Safe-zone ratio sanity.
-                if (ext.effectiveAndroidLogoInstall.get() && ext.effectiveLogoSafeZone.isPresent) {
-                    validateLogoSafeZoneRatio(ext.effectiveLogoSafeZone.get())
-                }
-                // Logo: FG must be paired with exactly one BG source (PNG or color).
-                // Only validate when logo propagation is on, otherwise a stray FG with
-                // propagateLogo = false shouldn't fail the build.
-                if (ext.effectivePropagateLogo.get()) {
-                    // The background is one choice now, so "both set" cannot happen.
-                    val fgSet = ext.effectiveLogoForeground.isPresent
-                    val backgroundSet = ext.logo.background.isPresent
-                    if (!fgSet && !backgroundSet) {
-                        throw GradleException(
-                            "kiteConfig { logo { } } requires foreground plus a background: " +
-                                "background = color(\"#RRGGBB\") or background = image(file(\"...\")).",
-                        )
-                    }
-                    if (fgSet && !backgroundSet) {
-                        throw GradleException(
-                            "kiteConfig { logo { foreground } } is set but no background. Add " +
-                                "background = color(\"#RRGGBB\") or background = image(file(\"...\")).",
-                        )
-                    }
-                    if (!fgSet) {
-                        throw GradleException(
-                            "kiteConfig { logo } has a background but no foreground. Set " +
-                                "logo { foreground }, or remove the background.",
-                        )
-                    }
-                    ext.effectiveLogoBackgroundColor.orNull?.let(::validateLogoBackgroundColorHex)
-                    // The single-size universal catalog needs iOS 12. That fact lives
-                    // in the Xcode project, so it is read rather than asked for, and
-                    // only when the iOS icon is actually going to be installed.
-                    if (ext.effectiveIosLogoInstall.get()) {
-                        ext.effectiveIosPbxproj.orNull?.asFile
-                            ?.takeIf(java.io.File::isFile)
-                            ?.let { iosDeploymentTargetFrom(it.readText(), ext.effectiveIosTargets.get().toSet()) }
-                            ?.let(::validateUniversalAppIconDeploymentTarget)
-                    }
+                // Each platform that installs the icon needs a foreground and a background of its
+                // own or a shared one. Desktop checks its art when a desktop application takes it.
+                listOf(KitePlatform.ANDROID, KitePlatform.IOS)
+                    .filter { ext.logoFlowsTo(it).get() }
+                    .forEach { requireLogoArt(ext, it) }
+                // The single-size universal catalog needs iOS 12. That fact lives
+                // in the Xcode project, so it is read rather than asked for, and
+                // only when the iOS icon is actually going to be installed.
+                if (ext.effectiveIosLogoInstall.get()) {
+                    ext.effectiveIosPbxproj.orNull?.asFile
+                        ?.takeIf(java.io.File::isFile)
+                        ?.let { iosDeploymentTargetFrom(it.readText(), ext.effectiveIosTargets.get().toSet()) }
+                        ?.let(::validateUniversalAppIconDeploymentTarget)
                 }
 
                 // Legacy takeover is validated as part of the Android installer's

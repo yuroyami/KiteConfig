@@ -206,6 +206,48 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         )
     }
 
+    /** True when [p] has a name and receives it. */
+    internal fun appNameReaches(p: KitePlatform): Boolean =
+        appNameFlowsTo(p).get() && effectiveAppNameFor(p).isPresent
+
+    /** True when [p] has an identifier, its own or the shared one, and receives it. */
+    internal fun appIdReaches(p: KitePlatform): Boolean =
+        appIdFlowsTo(p).get() && effectiveAppIdFor(p).isPresent
+
+    /**
+     * The identifier the Windows upgrade code comes from. The shared one wins, so the code of
+     * a published app does not change when desktop gets a suffix.
+     */
+    internal val upgradeUuidSeed: Provider<String>
+        get() = appId.orElse(effectiveAppIdFor(KitePlatform.DESKTOP))
+
+    /**
+     * The values that Android application modules receive, one question each. The project
+     * selection, the validation and the diagnostics all read this list, so they agree.
+     */
+    internal val androidAppValueGates: List<() -> Boolean>
+        get() = listOf(
+            { appNameReaches(KitePlatform.ANDROID) },
+            { appIdReaches(KitePlatform.ANDROID) },
+            {
+                versionFlowsTo(KitePlatform.ANDROID).get() &&
+                    (effectiveVersionFor(KitePlatform.ANDROID).isPresent || effectiveAndroidVersionCode.isPresent)
+            },
+            { effectiveFilterAndroidResources.get() },
+        )
+
+    /** Everything that needs the Android Gradle plugin classes, on applications and libraries. */
+    internal val androidIntegrationGates: List<() -> Boolean>
+        get() = androidAppValueGates + listOf<() -> Boolean>(
+            { debugAppIdFlowsTo(KitePlatform.ANDROID).get() },
+            { debugAppNameFlowsTo(KitePlatform.ANDROID).get() },
+            { debugLogoFlowsTo(KitePlatform.ANDROID).get() },
+            { effectiveAndroidSplash.get() },
+            { effectiveApplySdkLevels.get() },
+            { effectiveJvmTargetFor(KitePlatform.ANDROID).isPresent },
+            { effectiveJvmToolchainFor(KitePlatform.ANDROID).isPresent },
+        )
+
     // ------------------------------------------------------------------ Splash
 
     /** The splash topic. Off until `splash { enabled = true }`. */
@@ -972,8 +1014,8 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         fun declared(gate: Provider<Boolean>, value: Provider<*>): Provider<Boolean> =
             gate.zip(value.map { true }.orElse(false)) { reaches, exists -> reaches && exists }
 
-        return declared(appNameFlowsTo(KitePlatform.IOS), appName)
-            .zip(declared(versionFlowsTo(KitePlatform.IOS), version)) { name, version -> name || version }
+        return declared(appNameFlowsTo(KitePlatform.IOS), effectiveAppNameFor(KitePlatform.IOS))
+            .zip(declared(versionFlowsTo(KitePlatform.IOS), effectiveVersionFor(KitePlatform.IOS))) { name, version -> name || version }
             .zip(ios.infoPlist.nonExemptEncryption.map { true }.orElse(false)) { a, b -> a || b }
             .zip(ios.infoPlist.proMotion.map { true }.orElse(false)) { a, b -> a || b }
             .zip(flowsTo(KitePlatform.IOS)) { needed, selected -> needed && selected }
