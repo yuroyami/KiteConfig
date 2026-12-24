@@ -1116,6 +1116,7 @@ class KiteConfigPluginFunctionalTest {
             """
             plugins { id("io.github.yuroyami.kiteconfig") }
             kiteConfig {
+                modules { androidAppDirectory = file("androidApp") }
                 logo {
                     foreground = file("art/missing.png")
                     background = color("#FF5500")
@@ -1833,7 +1834,7 @@ class KiteConfigPluginFunctionalTest {
     }
 
     @Test
-    fun `logo installation fails closed instead of writing into the root source tree`() {
+    fun `logo installation writes nothing when there is no Android application`() {
         writePng("art/fg.png", 8)
         write("settings.gradle.kts", "rootProject.name = \"fixture\"")
         // No Android application anywhere, and no explicit output directory.
@@ -1852,9 +1853,9 @@ class KiteConfigPluginFunctionalTest {
             """.trimIndent(),
         )
 
-        val failure = runAndFail("kiteInternalAndroidLogo")
+        val result = run("kiteInternalAndroidLogo")
 
-        assertTrue(failure.output.contains("Android application"), failure.output)
+        assertTrue(result.output.contains("no project applies com.android.application"), result.output)
         assertFalse(
             File(projectDir, "src/main/res").exists(),
             "the root project is not an Android app, so nothing may be written there",
@@ -2860,6 +2861,7 @@ class KiteConfigPluginFunctionalTest {
         )
         writePng("art/fg.png", 64)
         writeSolidPng("art/ribbon.png", 64, 0xB00020)
+        File(projectDir, "iosApp/iosApp/Assets.xcassets").mkdirs()
 
         run("kiteInternalIosLogo")
 

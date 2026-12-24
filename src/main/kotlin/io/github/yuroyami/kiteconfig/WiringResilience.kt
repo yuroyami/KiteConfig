@@ -42,6 +42,7 @@ internal class ConfigDriftLog(private val project: Project) {
         if (declared != null && declared != applied) replaced += "$dslName $declared -> $applied"
     }
 
+    /** Writes the one warning, when there is something to say. */
     fun report() {
         if (replaced.isEmpty()) return
         project.logger.warn(
@@ -49,4 +50,25 @@ internal class ConfigDriftLog(private val project: Project) {
                 "${replaced.joinToString()}. Delete these module declarations; the kiteConfig { } block owns them."
         )
     }
+}
+
+/** An API level as the Android documentation writes it, `36` or `36.1`. Null when there is none. */
+internal fun sdkLabel(level: Int?, minor: Int?): String? =
+    level?.let { if (minor == null || minor == 0) "$it" else "$it.$minor" }
+
+/**
+ * Warns about product flavor values that win over the applied ones. [values] holds the name,
+ * the flavor's value and the applied value. The Android plugin puts a flavor above the default
+ * config, and a flavor often differs on purpose, so nothing is replaced.
+ *
+ * The AGP 8 adapter calls it too.
+ */
+internal fun reportFlavorValues(project: Project, values: List<Triple<String, Any?, Any?>>) {
+    val winning = values.filter { (_, flavor, applied) -> flavor != null && flavor != applied }
+    if (winning.isEmpty()) return
+    project.logger.warn(
+        "[kiteConfig] ${project.path} has product flavors that win over the kiteConfig { } values: " +
+            "${winning.joinToString { (name, flavor, applied) -> "$name $flavor instead of $applied" }}. " +
+            "Delete a flavor value that is not meant to differ.",
+    )
 }

@@ -100,6 +100,12 @@ class PlatformValuesTest {
     }
 
     @Test
+    fun `a minor SDK level needs its major level`() {
+        assertTrue(failures { android.compileSdkMinor.set(1) }.single().contains("needs compileSdk"))
+        assertEquals(emptyList<String>(), failures { android.compileSdk.set(36); android.compileSdkMinor.set(1) })
+    }
+
+    @Test
     fun `the plist upkeep runs for a name of the ios block alone`() {
         val project = ProjectBuilder.builder().build()
         project.plugins.apply(KiteConfigPlugin::class.java)

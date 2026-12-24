@@ -129,6 +129,14 @@ public abstract class KiteConfigAndroidExtension : KitePlatformExtension() {
     public abstract val compileSdk: Property<Int>
 
     /**
+     * Minor level of [compileSdk], for example 1 for API 36.1. It needs Android Gradle plugin 9.
+     *
+     * Default: unset. A module that already compiles against a minor level of the same
+     * [compileSdk] keeps it.
+     */
+    public abstract val compileSdkMinor: Property<Int>
+
+    /**
      * Lowest API level the app runs on, written as `defaultConfig.minSdk` in
      * supported Android applications and libraries.
      *

@@ -132,7 +132,7 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
         filterResources = filterResources && localeFilters != null,
         localeFilters = localeFilters.orEmpty(),
         applySdkLevels = applySdkLevels,
-        compileSdk = if (applySdkLevels) resolve("the SDK levels") { android.compileSdk.orNull } else null,
+        compileSdk = if (applySdkLevels) resolve("the SDK levels") { agp8CompileSdk() } else null,
         ndk = if (applySdkLevels) resolve("the SDK levels") { android.ndk.orNull } else null,
         minSdk = if (applySdkLevels) resolve("the SDK levels") { android.minSdk.orNull } else null,
         targetSdk = if (applySdkLevels) resolve("the SDK levels") { android.targetSdk.orNull } else null,
@@ -155,4 +155,14 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
         },
         checkDebugBuildTypes = debugIdFlows || debugNameFlows || debugIconFlows,
     )
+}
+
+private fun KiteConfigExtension.agp8CompileSdk(): Int? {
+    if (android.compileSdkMinor.isPresent) {
+        throw org.gradle.api.GradleException(
+            "kiteConfig { android { compileSdkMinor } } needs Android Gradle plugin 9 or newer. " +
+                "Remove it, or update the Android Gradle plugin.",
+        )
+    }
+    return android.compileSdk.orNull
 }

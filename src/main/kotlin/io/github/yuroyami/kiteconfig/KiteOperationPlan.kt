@@ -63,7 +63,7 @@ internal object KiteOperationPlanner {
         KiteOperation.IOS_SHARED_MODULE -> ext.effectiveSyncIos
             .zip(ext.effectivePropagateSharedModule) { ios, rename -> ios && rename }
 
-        KiteOperation.IOS_APP_ICON -> ext.effectiveIosLogoInstall
+        KiteOperation.IOS_APP_ICON -> ext.effectiveIosLogoInstall.and(ext.iosAppFound)
         KiteOperation.IOS_SPLASH -> ext.effectiveIosSplash
 
         // Reconciliation runs when the feature is off but iOS is still selected,
@@ -72,7 +72,7 @@ internal object KiteOperationPlanner {
         KiteOperation.IOS_SPLASH_REMOVAL -> ext.effectiveSyncIos
             .zip(ext.effectiveIosSplash) { ios, splash -> ios && !splash }
 
-        KiteOperation.IOS_DEBUG_APP_ICON -> ext.debugLogoFlowsTo(KitePlatform.IOS)
+        KiteOperation.IOS_DEBUG_APP_ICON -> ext.debugLogoFlowsTo(KitePlatform.IOS).and(ext.iosAppFound)
 
         // The debug catalog is taken back out only while the release icon is still
         // managed. With no logo at all, Xcode's Debug setting still points at it.
@@ -80,9 +80,11 @@ internal object KiteOperationPlanner {
             .zip(ext.effectiveIosLogoInstall) { ios, releaseIcon -> ios && releaseIcon }
             .zip(ext.debugLogoFlowsTo(KitePlatform.IOS)) { managed, on -> managed && !on }
 
-        KiteOperation.ANDROID_LAUNCHER_ICON -> ext.effectiveAndroidLogoInstall
-        KiteOperation.ANDROID_LEGACY_ICONS -> ext.effectiveTakeOverLegacyIcons
+        KiteOperation.ANDROID_LAUNCHER_ICON -> ext.effectiveAndroidLogoInstall.and(ext.androidAppFound.orElse(true))
+        KiteOperation.ANDROID_LEGACY_ICONS -> ext.effectiveTakeOverLegacyIcons.and(ext.androidAppFound.orElse(true))
     }
+
+    private fun Provider<Boolean>.and(other: Provider<Boolean>): Provider<Boolean> = zip(other) { a, b -> a && b }
 
     /** Why [operation] is in the plan, phrased as the configuration that asked for it. */
     fun reason(operation: KiteOperation): String = when (operation) {

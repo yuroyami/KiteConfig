@@ -899,6 +899,27 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal val effectiveSharedProjectPath: Provider<String>
         get() = modules.shared.orElse(detectedSharedProject)
 
+    /**
+     * Whether the launcher icons have a module to go to. The plugin sets it once every project
+     * is evaluated. Until then the answer is yes, so nothing is skipped on a guess.
+     */
+    internal abstract val androidAppFound: Property<Boolean>
+
+    /**
+     * Whether the iOS icons have a project to go to: the Xcode project or the asset catalog
+     * exists, or the build script named one of their paths.
+     */
+    internal val iosAppFound: Provider<Boolean>
+        get() = effectiveIosAppIconDirectory
+            .zip(defaultIosAppIconDirectory) { icons, default ->
+                icons != default || icons.asFile.parentFile.isDirectory
+            }
+            .zip(effectiveIosPbxproj) { found, project -> found || project.asFile.exists() }
+            .zip(effectiveIosPbxprojExplicit) { found, named -> found || named }
+            .zip(effectiveIosInfoPlistExplicit) { found, named -> found || named }
+
+    internal abstract val defaultIosAppIconDirectory: DirectoryProperty
+
     internal val effectiveComposeResources: Provider<org.gradle.api.file.Directory>
         get() = modules.composeResources
 

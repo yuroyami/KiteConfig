@@ -93,11 +93,28 @@ public class KiteConfigPlugin : Plugin<Project> {
         val activeAgpVersion = if (AGP_ON_CLASSPATH) runtimeAgpVersion() else null
         val kgpAdaptersUsable = activeKgpVersion?.let(::isSupportedKgpVersion) == true
         val agpAdaptersUsable = activeAgpVersion?.let(::isSupportedAgpVersion) == true
+        val agpTested = agpAdaptersUsable
+        val kgpTested = kgpAdaptersUsable
         val useAgp8ClassicAdapter = activeAgpVersion
             ?.let(::parseToolVersion)
             ?.major == 8
 
         val reportRun = ReportInvocation(target)
+        val configureOnDemand = target.gradle.startParameter.isConfigureOnDemand
+
+        /**
+         * Runs [wire] once the script can no longer change ignoreVersionGuards. A plugin on the
+         * root project is applied before the kiteConfig block, so with an untested version the
+         * wiring waits for the end of the root script. That is still ahead of the afterEvaluate
+         * hooks of the other plugins.
+         */
+        fun onceGuardsAreKnown(project: Project, tested: Boolean, wire: () -> Unit) {
+            if (tested || project != target || target.state.executed) {
+                wire()
+            } else {
+                target.gradle.afterProject { if (this == target) wire() }
+            }
+        }
 
         val ext = target.extensions.create<KiteConfigExtension>("kiteConfig")
         ext.defaultIosInfoPlist.set(target.layout.projectDirectory.file("iosApp/iosApp/Info.plist"))
@@ -222,17 +239,22 @@ public class KiteConfigPlugin : Plugin<Project> {
         target.providers.gradleProperty("kiteconfig.backups").orNull
             ?.let { ext.backupsOverride.set(strictBooleanProperty("kiteconfig.backups", it)) }
 
+        ext.defaultIosAppIconDirectory.set(
+            target.layout.projectDirectory.dir("iosApp/iosApp/Assets.xcassets/AppIcon.appiconset"),
+        )
         ext.ios.apply {
 
             podfile.convention(target.layout.projectDirectory.file("iosApp/Podfile"))
 
             appDirectory.convention(target.layout.projectDirectory.dir("iosApp"))
-            appIconDirectory.convention(
-                target.layout.projectDirectory.dir("iosApp/iosApp/Assets.xcassets/AppIcon.appiconset"),
-            )
+            appIconDirectory.convention(ext.defaultIosAppIconDirectory)
         }
+        // An empty list that a build script declared is an answer. This one is not.
+        var localeDetectionHadNoModule = false
         // Auto-detect locales from the selected Compose resources directory's values-* children.
-        ext.localesScope.tags.convention(target.provider { autoDetectLocales(target, ext) })
+        ext.localesScope.tags.convention(target.provider {
+            autoDetectLocales(target, ext) { localeDetectionHadNoModule = true }
+        })
 
         // Keep the public DSL input immutable after root evaluation while still
         // allowing the plugin to resolve a uniquely detected application later.
@@ -300,6 +322,7 @@ public class KiteConfigPlugin : Plugin<Project> {
         val androidProjectsWithoutSharedClassloader = linkedSetOf<String>()
         val kmpProjectsWithoutSharedClassloader = linkedSetOf<String>()
         val detectedComposeProjects = linkedSetOf<String>()
+        val appliedJvmLevels = linkedMapOf<Project, String>()
         target.allprojects {
             val consumerProject = this
             // Registered while the ROOT project is still evaluating, which is what puts
@@ -329,30 +352,34 @@ public class KiteConfigPlugin : Plugin<Project> {
                 detectedAndroidApplications += consumerProject.path
                 detectedAndroidProjects += consumerProject.path
                 val resilient = reportRun.active
-                if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
-                    if (useAgp8ClassicAdapter) {
-                        Agp8ClassicAndroidWiringBridge.wireApplication(consumerProject, ext, resilient)
-                    } else {
-                        ClassicAndroidWiring.wireApplication(consumerProject, ext, resilient)
+                onceGuardsAreKnown(consumerProject, agpTested) {
+                    if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
+                        if (useAgp8ClassicAdapter) {
+                            Agp8ClassicAndroidWiringBridge.wireApplication(consumerProject, ext, resilient)
+                        } else {
+                            ClassicAndroidWiring.wireApplication(consumerProject, ext, resilient)
+                        }
+                        wireAndroidSplash(consumerProject, ext, resilient)
+                        wireAndroidManifestOverlay(consumerProject, ext, resilient)
+                        wireAndroidDebugIcons(consumerProject, ext, resilient)
+                    } else if (!AGP_ON_CLASSPATH) {
+                        androidProjectsWithoutSharedClassloader += consumerProject.path
                     }
-                    wireAndroidSplash(consumerProject, ext, resilient)
-                    wireAndroidManifestOverlay(consumerProject, ext, resilient)
-                    wireAndroidDebugIcons(consumerProject, ext, resilient)
-                } else if (!AGP_ON_CLASSPATH) {
-                    androidProjectsWithoutSharedClassloader += consumerProject.path
                 }
             }
             plugins.withId("com.android.library") {
                 detectedAndroidProjects += consumerProject.path
                 val resilient = reportRun.active
-                if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
-                    if (useAgp8ClassicAdapter) {
-                        Agp8ClassicAndroidWiringBridge.wireLibrary(consumerProject, ext, resilient)
-                    } else {
-                        ClassicAndroidWiring.wireLibrary(consumerProject, ext, resilient)
+                onceGuardsAreKnown(consumerProject, agpTested) {
+                    if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
+                        if (useAgp8ClassicAdapter) {
+                            Agp8ClassicAndroidWiringBridge.wireLibrary(consumerProject, ext, resilient)
+                        } else {
+                            ClassicAndroidWiring.wireLibrary(consumerProject, ext, resilient)
+                        }
+                    } else if (!AGP_ON_CLASSPATH) {
+                        androidProjectsWithoutSharedClassloader += consumerProject.path
                     }
-                } else if (!AGP_ON_CLASSPATH) {
-                    androidProjectsWithoutSharedClassloader += consumerProject.path
                 }
             }
             // AGP's KMP-native Android library plugin (com.android.kotlin.multiplatform.library)
@@ -361,12 +388,14 @@ public class KiteConfigPlugin : Plugin<Project> {
             plugins.withId("com.android.kotlin.multiplatform.library") {
                 detectedAndroidProjects += consumerProject.path
                 val resilient = reportRun.active
-                if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
-                    if (!KmpAndroidLibraryWiring.apply(consumerProject, ext, resilient)) {
-                        kmpAndroidProjectsWithoutComponents += consumerProject.path
+                onceGuardsAreKnown(consumerProject, agpTested) {
+                    if (typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
+                        if (!KmpAndroidLibraryWiring.apply(consumerProject, ext, resilient)) {
+                            kmpAndroidProjectsWithoutComponents += consumerProject.path
+                        }
+                    } else if (!AGP_ON_CLASSPATH) {
+                        androidProjectsWithoutSharedClassloader += consumerProject.path
                     }
-                } else if (!AGP_ON_CLASSPATH) {
-                    androidProjectsWithoutSharedClassloader += consumerProject.path
                 }
             }
             plugins.withId("org.jetbrains.kotlin.multiplatform") {
@@ -376,23 +405,31 @@ public class KiteConfigPlugin : Plugin<Project> {
                 // classloader kiteconfig can't see, and merely CALLING a method whose
                 // body references KGP types throws NoClassDefFoundError. Guard here
                 // (outside any KGP-typed method) and degrade with guidance.
-                if (reportRun.active) {
-                    // Diagnostic/report tasks resolve provider failures themselves;
-                    // do not let peer-plugin adapters pre-empt those reports.
-                } else if (typedIntegrationsActive(kgpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
-                    propagateInteropOptIns(consumerProject, ext)
-                    // withId fires during the subproject's `plugins {}` block, BEFORE its
-                    // `kotlin { js() … }` body runs. The targets container is still empty
-                    // there. wireWebIoWorker snapshots targets (unlike the lazy matching{}
-                    // hooks above), so defer it to afterEvaluate.
-                    consumerProject.afterEvaluate {
-                        applyJvmLevels(consumerProject, ext)
-                        // wireWebIoWorker and wireBuildConfig moved to projectsEvaluated:
-                        // both select their project against the shared module, which may
-                        // only be KNOWN there when it comes from sole-KMP detection.
+                onceGuardsAreKnown(consumerProject, kgpTested) {
+                    if (reportRun.active) {
+                        // Diagnostic/report tasks resolve provider failures themselves;
+                        // do not let peer-plugin adapters pre-empt those reports.
+                    } else if (typedIntegrationsActive(kgpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
+                        propagateInteropOptIns(consumerProject, ext)
+                        // withId fires during the subproject's `plugins {}` block, BEFORE its
+                        // `kotlin { js() … }` body runs. The targets container is still empty
+                        // there. wireWebIoWorker snapshots targets (unlike the lazy matching{}
+                        // hooks above), so defer it to afterEvaluate.
+                        consumerProject.afterEvaluate {
+                            applyJvmLevels(consumerProject, ext, appliedJvmLevels)
+                            // The generated sources wait for projectsEvaluated: they go to the shared
+                            // module, which may only be known there when it comes from detection.
+                            // Configure on demand calls that hook after it resolved the task
+                            // dependencies, so there the module has to be named and is wired now.
+                            if (configureOnDemand) {
+                                requireNamedSharedProject(ext)
+                                wireWebIoWorker(consumerProject, ext)
+                                wireBuildConfig(consumerProject, ext)
+                            }
+                        }
+                    } else if (!KGP_ON_CLASSPATH) {
+                        kmpProjectsWithoutSharedClassloader += consumerProject.path
                     }
-                } else if (!KGP_ON_CLASSPATH) {
-                    kmpProjectsWithoutSharedClassloader += consumerProject.path
                 }
             }
             // Android modules get the toolchain here, whatever Kotlin plugin they use. AGP 9
@@ -401,21 +438,34 @@ public class KiteConfigPlugin : Plugin<Project> {
             ANDROID_APP_OR_LIBRARY_IDS.forEach { pluginId ->
                 plugins.withId(pluginId) {
                     if (!reportRun.active) {
-                        JavaToolchainWiring.apply(consumerProject, ext.effectiveJvmToolchainFor(KitePlatform.ANDROID))
+                        JavaToolchainWiring.apply(
+                            consumerProject,
+                            consumerProject.provider { moduleToolchain(consumerProject, ext) },
+                        )
+                        // Built-in Kotlin has no plugin id of its own, so the hooks below miss it.
+                        consumerProject.afterEvaluate {
+                            if (KGP_ON_CLASSPATH && KOTLIN_PLUGIN_IDS.none(consumerProject.plugins::hasPlugin) &&
+                                typedIntegrationsActive(agpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())
+                            ) {
+                                applyJvmLevels(consumerProject, ext, appliedJvmLevels)
+                            }
+                        }
                     }
                 }
             }
             listOf("org.jetbrains.kotlin.android", "org.jetbrains.kotlin.jvm").forEach { pluginId ->
                 plugins.withId(pluginId) {
                     detectedKotlinJvmProjects += consumerProject.path
-                    if (reportRun.active) {
-                        // See the KMP branch above.
-                    } else if (typedIntegrationsActive(kgpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
-                        consumerProject.afterEvaluate {
-                            applyJvmLevels(consumerProject, ext)
+                    onceGuardsAreKnown(consumerProject, kgpTested) {
+                        if (reportRun.active) {
+                            // See the KMP branch above.
+                        } else if (typedIntegrationsActive(kgpAdaptersUsable, ext.effectiveIgnoreVersionGuards.get())) {
+                            consumerProject.afterEvaluate {
+                                applyJvmLevels(consumerProject, ext, appliedJvmLevels)
+                            }
+                        } else if (!KGP_ON_CLASSPATH) {
+                            kmpProjectsWithoutSharedClassloader += consumerProject.path
                         }
-                    } else if (!KGP_ON_CLASSPATH) {
-                        kmpProjectsWithoutSharedClassloader += consumerProject.path
                     }
                 }
             }
@@ -434,6 +484,10 @@ public class KiteConfigPlugin : Plugin<Project> {
             }
             val explicitAndroidDirectory =
                 runCatching { ext.effectiveAndroidAppDirectory.orNull?.asFile }.getOrNull()
+            val androidAppFound = detectedAndroidApplications.isNotEmpty() || diagnosticSelection.isNotEmpty() ||
+                explicitAndroidDirectory != null
+            // A project that configure on demand left out can still be an application.
+            if (androidAppFound || !configureOnDemand) ext.androidAppFound.set(androidAppFound)
             val manifestDirectories = detectedDirectories.ifEmpty {
                 listOfNotNull(explicitAndroidDirectory)
             }
@@ -444,6 +498,12 @@ public class KiteConfigPlugin : Plugin<Project> {
                 androidApplicationProjects.set(diagnosticApplications)
                 androidAppDirectories.set(manifestDirectories.map { it.path })
             }
+            /** The [selected] projects that miss a plugin. One that on-demand left out is not known, so it passes. */
+            fun withoutPlugin(selected: List<String>, applying: Set<String>): Set<String> =
+                (selected.toSet() - applying).filterTo(linkedSetOf()) { path ->
+                    !configureOnDemand || target.findProject(path)?.state?.executed != false
+                }
+
             fun diagnosticBoolean(value: () -> Boolean): Boolean = runCatching(value).getOrDefault(false)
             val diagnosticNeedsAndroidIntegration = detectedAndroidProjects.isNotEmpty() &&
                 ext.androidIntegrationGates.any { diagnosticBoolean(it) }
@@ -486,9 +546,15 @@ public class KiteConfigPlugin : Plugin<Project> {
                 detectedApplications = detectedAndroidApplications.toList(),
                 androidResourceDirectories = resourceDirectories.map { it.resolve("src/main/res") },
             )
+            runCatching {
+                if (ext.canonicalLocales.get().isEmpty() && localeDetectionHadNoModule) {
+                    warnAboutUnreadLocales(target, ext, detectedKmpProjects)
+                }
+            }
             if (reportRun.active) {
                 return@onProjectsEvaluated
             }
+            appliedJvmLevels.forEach(::reportReplacedJvmTarget)
             // Locales resolve from the shared module, so they only become knowable
             // once the census above has run. Lock the list here rather than on
             // first read: a build script that reads it earlier would otherwise
@@ -539,7 +605,7 @@ public class KiteConfigPlugin : Plugin<Project> {
 
                 selectedApplications.isNotEmpty() -> {
                     requireKnownProjects(target, selectedApplications, "modules { androidApps }")
-                    val unknown = selectedApplications.toSet() - detectedAndroidApplications
+                    val unknown = withoutPlugin(selectedApplications, detectedAndroidApplications)
                     if (unknown.isNotEmpty()) {
                         throw GradleException(
                             "kiteConfig { modules { androidApps } } contains project paths that do not " +
@@ -712,7 +778,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                     }
                 } else {
                     requireKnownProjects(target, selectedDesktopApps, "modules { desktopApps }")
-                    val unknown = selectedDesktopApps.toSet() - detectedComposeProjects
+                    val unknown = withoutPlugin(selectedDesktopApps, detectedComposeProjects)
                     if (unknown.isNotEmpty()) {
                         throw GradleException(
                             "kiteConfig { modules { desktopApps } } contains project paths that do not apply " +
@@ -742,10 +808,12 @@ public class KiteConfigPlugin : Plugin<Project> {
             }
             if (ext.effectiveBuildConfigEnabled.get() && selectedSharedProject !in detectedKmpProjects) {
                 requireKnownProjects(target, listOfNotNull(selectedSharedProject), "modules { shared }")
-                throw GradleException(
-                    "kiteConfig buildConfig project '$selectedSharedProject' does not apply " +
-                        "org.jetbrains.kotlin.multiplatform."
-                )
+                if (withoutPlugin(listOfNotNull(selectedSharedProject), detectedKmpProjects).isNotEmpty()) {
+                    throw GradleException(
+                        "kiteConfig buildConfig project '$selectedSharedProject' does not apply " +
+                            "org.jetbrains.kotlin.multiplatform."
+                    )
+                }
             }
             if (ext.effectiveFilterAndroidResources.get() && ext.canonicalLocalesFor(KitePlatform.ANDROID).get().isEmpty()) {
                 throw GradleException(
@@ -775,7 +843,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                     )
                 }
                 requireKnownProjects(target, interopProjects, "optIns { projects } or modules { shared }")
-                val invalid = interopProjects.toSet() - detectedKmpProjects
+                val invalid = withoutPlugin(interopProjects, detectedKmpProjects)
                 if (invalid.isNotEmpty()) {
                     throw GradleException(
                         "kiteConfig interop project selector(s) do not apply Kotlin Multiplatform: " +
@@ -799,7 +867,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                     )
                 }
                 requireKnownProjects(target, effectiveWebProjects, "web { ioWorker { projects } } or modules { shared }")
-                val invalid = effectiveWebProjects.toSet() - detectedKmpProjects
+                val invalid = withoutPlugin(effectiveWebProjects, detectedKmpProjects)
                 if (invalid.isNotEmpty()) {
                     throw GradleException(
                         "kiteConfig web project selector(s) do not apply Kotlin Multiplatform: " +
@@ -839,6 +907,23 @@ public class KiteConfigPlugin : Plugin<Project> {
         }
     }
 
+    // --- Configure on demand ------------------------------------------------
+
+    /** Without every project configured, nothing can detect the module that gets generated sources. */
+    private fun requireNamedSharedProject(ext: KiteConfigExtension) {
+        if (ext.modules.shared.isPresent) return
+        val feature = when {
+            ext.effectiveBuildConfigEnabled.get() -> "buildConfig { }"
+            ext.effectiveIoWorkerEnabled.get() && ext.effectiveIoWorkerProjects.get().isEmpty() -> "web { ioWorker { } }"
+            else -> return
+        }
+        throw GradleException(
+            "kiteConfig { $feature } cannot detect the shared module with configure on demand, because Gradle " +
+                "does not configure every project. Name it with modules { shared = \":shared\" }, or turn " +
+                "configure on demand off.",
+        )
+    }
+
     // --- Web IO worker generation -------------------------------------------
 
     /**
@@ -849,6 +934,8 @@ public class KiteConfigPlugin : Plugin<Project> {
      */
     private fun wireWebIoWorker(project: Project, ext: KiteConfigExtension) {
         if (!ext.effectiveIoWorkerEnabled.get()) return
+        // Configure on demand has two moments that can wire a module.
+        if (project.tasks.names.any { it.startsWith("kiteInternalIoWorker") }) return
         val selectedProjects = ext.effectiveIoWorkerProjects.get().ifEmpty {
             listOfNotNull(ext.effectiveSharedProjectPath.orNull)
         }
@@ -934,6 +1021,7 @@ public class KiteConfigPlugin : Plugin<Project> {
     private fun wireBuildConfig(project: Project, ext: KiteConfigExtension) {
         val cfg = ext.buildConfig
         if (!ext.effectiveBuildConfigEnabled.get()) return
+        if ("kiteInternalBuildConfig" in project.tasks.names) return
         if (!ext.effectiveSharedProjectPath.isPresent || project.path != ext.effectiveSharedProjectPath.get()) return
         val kmp = project.extensions.findByType(KotlinMultiplatformExtension::class.java) ?: return
 
@@ -984,16 +1072,34 @@ public class KiteConfigPlugin : Plugin<Project> {
 
     // --- Locale auto-detection ----------------------------------------------
 
-    private fun autoDetectLocales(root: Project, ext: KiteConfigExtension): List<String> {
+    private fun autoDetectLocales(root: Project, ext: KiteConfigExtension, onNoModule: () -> Unit): List<String> {
         val composeRes = when {
             ext.effectiveComposeResources.isPresent -> ext.effectiveComposeResources.get().asFile
             ext.effectiveSharedProjectPath.isPresent -> {
                 val sharedProject = root.findProject(ext.effectiveSharedProjectPath.get()) ?: return emptyList()
                 sharedProject.projectDir.resolve("src/commonMain/composeResources")
             }
-            else -> return emptyList()
+            else -> {
+                onNoModule()
+                return emptyList()
+            }
         }
         return detectComposeResourceLocales(composeRes)
+    }
+
+    /** Several KMP modules leave locale detection without a module to read, which looks like no locales at all. */
+    private fun warnAboutUnreadLocales(root: Project, ext: KiteConfigExtension, kmpProjects: Set<String>) {
+        if (kmpProjects.size < 2 || !ext.localesFlowsAnywhere().get()) return
+        val translated = kmpProjects.filter { path ->
+            val module = root.findProject(path) ?: return@filter false
+            detectComposeResourceLocales(module.projectDir.resolve("src/commonMain/composeResources")).isNotEmpty()
+        }
+        if (translated.isEmpty()) return
+        root.logger.warn(
+            "[kiteConfig] No locales were detected: ${kmpProjects.size} modules apply Kotlin Multiplatform, so none " +
+                "is read. ${translated.joinToString()} has translated Compose resources. Name the module with " +
+                "modules { shared = \"${translated.first()}\" }, or list the languages with locales { tags }.",
+        )
     }
 
     // --- Task registration --------------------------------------------------
@@ -1091,7 +1197,16 @@ public class KiteConfigPlugin : Plugin<Project> {
     ): TaskProvider<SyncIosLogoTask> =
         root.tasks.register<SyncIosLogoTask>("kiteInternalIosLogo") {
             val runCondition = KiteOperationPlanner.enabled(ext, KiteOperation.IOS_APP_ICON)
-            onlyIf { runCondition.get() }
+            val noProject = ext.effectiveIosLogoInstall.zip(ext.iosAppFound) { wanted, found -> wanted && !found }
+            onlyIf {
+                if (noProject.get()) {
+                    logger.lifecycle(
+                        "[kiteConfig] iOS icon skipped: there is no Xcode project and no asset catalog at the default " +
+                            "paths. Set ios { pbxproj } or ios { appIconDirectory } if yours is elsewhere.",
+                    )
+                }
+                runCondition.get()
+            }
             foregroundPng.set(ext.effectiveLogoForegroundFor(KitePlatform.IOS))
             projectRootDir.set(root.layout.projectDirectory)
             backgroundPng.fileProvider(ext.effectiveLogoBackgroundImageFor(KitePlatform.IOS))
@@ -1139,7 +1254,17 @@ public class KiteConfigPlugin : Plugin<Project> {
     ): TaskProvider<SyncAndroidLogoTask> =
         root.tasks.register<SyncAndroidLogoTask>("kiteInternalAndroidLogo") {
             val runCondition = KiteOperationPlanner.enabled(ext, KiteOperation.ANDROID_LAUNCHER_ICON)
-            onlyIf { runCondition.get() }
+            val noApplication = ext.effectiveAndroidLogoInstall
+                .zip(ext.androidAppFound.orElse(true)) { wanted, found -> wanted && !found }
+            onlyIf {
+                if (noApplication.get()) {
+                    logger.lifecycle(
+                        "[kiteConfig] Android icon skipped: no project applies com.android.application. " +
+                            "Name the directory with modules { androidAppDirectory } if there is one.",
+                    )
+                }
+                runCondition.get()
+            }
             foregroundPng.set(ext.effectiveLogoForegroundFor(KitePlatform.ANDROID))
             projectRootDir.set(root.layout.projectDirectory)
             backgroundPng.fileProvider(ext.effectiveLogoBackgroundImageFor(KitePlatform.ANDROID))
@@ -1301,16 +1426,21 @@ public class KiteConfigPlugin : Plugin<Project> {
      * dependency at all.
      */
     private fun wireAutomaticApplication(root: Project, ext: KiteConfigExtension) {
+        // A plugin on the root project can create these tasks before the kiteConfig block runs, so
+        // the switch is read when Gradle builds the task graph.
+        fun applyWhen(task: String, switch: Provider<Boolean>) = root.provider {
+            if (switch.get()) listOf(root.tasks.named(task)) else emptyList<Any>()
+        }
         root.allprojects(Action {
             tasks.matching { it.name == "preBuild" }.configureEach(Action {
-                if (ext.effectiveAutoRewriteLogo.get()) dependsOn(root.tasks.named("kiteApplyAndroid"))
+                dependsOn(applyWhen("kiteApplyAndroid", ext.effectiveAutoRewriteLogo))
             })
             tasks.matching {
                 it.name == "prepareKotlinIdeaImport" ||
                     it.name == "embedAndSignAppleFrameworkForXcode" ||
                     (it.name.startsWith("link") && it.name.contains("Framework") && it.name.contains("Ios"))
             }.configureEach(Action {
-                if (ext.effectiveAutoRewriteXcode.get()) dependsOn(root.tasks.named("kiteApplyIos"))
+                dependsOn(applyWhen("kiteApplyIos", ext.effectiveAutoRewriteXcode))
             })
         })
     }
@@ -1340,7 +1470,7 @@ public class KiteConfigPlugin : Plugin<Project> {
     }
 
     /** Applies the bytecode level and the toolchain that [project] gets. Only called with KGP loadable. */
-    private fun applyJvmLevels(project: Project, ext: KiteConfigExtension) {
+    private fun applyJvmLevels(project: Project, ext: KiteConfigExtension, appliedLevels: MutableMap<Project, String>) {
         // Two plugin hooks can fire for one module, so the levels are applied once.
         val extra = project.extensions.extraProperties
         if (extra.has(JVM_LEVELS_APPLIED)) return
@@ -1348,27 +1478,55 @@ public class KiteConfigPlugin : Plugin<Project> {
 
         val platform = jvmPlatformOf(project)
         val target = platform?.let(ext::effectiveJvmTargetFor) ?: ext.effectiveJvmTarget
-        var toolchain = (platform?.let(ext::effectiveJvmToolchainFor) ?: ext.effectiveJvmToolchain).orNull
+        val mixed = platform == KitePlatform.ANDROID && hasJvmTargets(project)
         target.orNull?.let { javaVersion ->
-            KotlinJvmTargetWiring.apply(project, javaVersionString(validateJavaVersion(javaVersion)))
+            val level = javaVersionString(validateJavaVersion(javaVersion))
+            appliedLevels[project] = level
+            KotlinJvmTargetWiring.apply(project, level, exceptJvmTargets = mixed)
         }
-        // A KMP module with an Android target and JVM targets: the JVM targets use the desktop level.
-        // The module has one Java toolchain, so it takes the newer one; a newer JDK builds older bytecode.
-        if (platform == KitePlatform.ANDROID &&
-            project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform") &&
-            KotlinJvmTargetWiring.hasJvmTargets(project)
-        ) {
+        // The JVM targets of a module with an Android target use the desktop level.
+        if (mixed) {
             ext.effectiveJvmTargetFor(KitePlatform.DESKTOP).orNull?.let { desktopVersion ->
                 KotlinJvmTargetWiring.applyToJvmTargets(project, javaVersionString(validateJavaVersion(desktopVersion)))
-            }
-            ext.effectiveJvmToolchainFor(KitePlatform.DESKTOP).orNull?.let { desktopToolchain ->
-                toolchain = maxOf(toolchain ?: desktopToolchain, desktopToolchain)
             }
         }
         // An Android application or library got its toolchain when its plugin was applied.
         if (ANDROID_APP_OR_LIBRARY_IDS.none(project.plugins::hasPlugin)) {
-            toolchain?.let { JavaToolchainWiring.apply(project, project.provider { it }) }
+            moduleToolchain(project, ext)?.let { JavaToolchainWiring.apply(project, project.provider { it }) }
         }
+    }
+
+    /** True for a Kotlin Multiplatform module that declares a JVM target. */
+    private fun hasJvmTargets(project: Project): Boolean =
+        KGP_ON_CLASSPATH && project.plugins.hasPlugin("org.jetbrains.kotlin.multiplatform") &&
+            KotlinJvmTargetWiring.hasJvmTargets(project)
+
+    /**
+     * The JDK [project] gets. A module has one Java toolchain, so with an Android target and JVM
+     * targets it takes the newer of the two; a newer JDK builds older bytecode.
+     */
+    private fun moduleToolchain(project: Project, ext: KiteConfigExtension): Int? {
+        val platform = jvmPlatformOf(project)
+        val own = (platform?.let(ext::effectiveJvmToolchainFor) ?: ext.effectiveJvmToolchain).orNull
+        if (platform != KitePlatform.ANDROID || !hasJvmTargets(project)) return own
+        return listOfNotNull(own, ext.effectiveJvmToolchainFor(KitePlatform.DESKTOP).orNull).maxOrNull()
+    }
+
+    /**
+     * Names the `jvmTarget` that the build replaced in the `kotlin { }` block of [project].
+     *
+     * Called once every project is evaluated: reading a level settles the toolchain, and a
+     * module can still choose one until then. Kotlin's own defaults are not a declaration.
+     */
+    private fun reportReplacedJvmTarget(project: Project, level: String) {
+        val declared = KotlinJvmTargetWiring.moduleLevel(project) ?: return
+        val defaults = listOfNotNull(
+            "1.8",
+            org.gradle.api.JavaVersion.current().toString(),
+            JavaToolchainWiring.level(project)?.let(::javaVersionString),
+        )
+        if (declared in defaults) return
+        ConfigDriftLog(project).apply { observe("kotlin jvmTarget", declared, level) }.report()
     }
 
     private fun javaVersionString(level: Int): String = org.gradle.api.JavaVersion.toVersion(level).toString()
@@ -1538,6 +1696,14 @@ public class KiteConfigPlugin : Plugin<Project> {
             runCatching(rule).exceptionOrNull()?.let(findings::add)
         }
         check {
+                ext.android.compileSdkMinor.orNull?.let { minor ->
+                    if (minor < 0 || !ext.android.compileSdk.isPresent) {
+                        throw GradleException(
+                            "kiteConfig { android { compileSdkMinor } } is the minor level of compileSdk, so it needs " +
+                                "compileSdk and a value of 0 or more. Write compileSdk = 36 and compileSdkMinor = 1 for API 36.1.",
+                        )
+                    }
+                }
                 // Validate the resolved model once, before any explicit mutation task runs.
                 val buildConfigIdentity = ext.effectiveBuildConfigEnabled.get() && ext.buildConfig.includeIdentity.get()
                 val usesAppName = ext.appNameFlowsAnywhere().get() || buildConfigIdentity
@@ -1798,7 +1964,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             ext.modules.shared, ext.modules.androidApps,
             ext.modules.androidAppDirectory, ext.modules.composeResources,
         ) + listOf(
-            ext.android.compileSdk, ext.android.minSdk,
+            ext.android.compileSdk, ext.android.compileSdkMinor, ext.android.minSdk,
             ext.android.targetSdk, ext.android.ndk,
             ext.versionScope.scheme, ext.versionScope.rebuild,
             ext.android.androidLocales.filterResources,
@@ -1852,6 +2018,11 @@ public class KiteConfigPlugin : Plugin<Project> {
 
     public companion object {
         private const val MIN_GRADLE = "8.5"
+        private val KOTLIN_PLUGIN_IDS = listOf(
+            "org.jetbrains.kotlin.android",
+            "org.jetbrains.kotlin.jvm",
+            "org.jetbrains.kotlin.multiplatform",
+        )
         private val ANDROID_APP_OR_LIBRARY_IDS = listOf("com.android.application", "com.android.library")
         private const val JVM_LEVELS_APPLIED = "io.github.yuroyami.kiteconfig.jvmLevelsApplied"
         private val ANDROID_PLUGIN_IDS = listOf(
