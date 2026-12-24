@@ -2,7 +2,7 @@ package io.github.yuroyami.kiteconfig.core
 
 private val ANDROID_ID_SEGMENT = Regex("""[A-Za-z][A-Za-z0-9_]*""")
 private val APPLE_ID_SEGMENT = Regex("""[A-Za-z0-9][A-Za-z0-9-]*""")
-private val APPLE_MARKETING_VERSION = Regex("""(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)""")
+private val APPLE_MARKETING_VERSION = Regex("""(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,2}""")
 private val QUALIFIED_KOTLIN_NAME = Regex("""[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+""")
 private val WINDOWS_ABSOLUTE_PATH = Regex("""^[A-Za-z]:[\\/].*""")
 private val CANONICAL_NONNEGATIVE_INTEGER = Regex("(?:0|[1-9]\\d*)")
@@ -82,7 +82,7 @@ public fun validateAppleMarketingVersion(value: String): String {
     ) {
         throw KiteConfigException(
             "kiteConfig Apple marketing version \"${diagnosticSafeText(value, 64)}\" is invalid. " +
-                "CFBundleShortVersionString requires three non-negative integer components (x.y.z)."
+                "CFBundleShortVersionString requires one to three non-negative integer components, such as 1.4 or 1.4.0."
         )
     }
     return value

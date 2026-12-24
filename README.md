@@ -544,7 +544,7 @@ silently.
 | `version("x") { android { reupload = 1 } }` | `android { version { rebuild = 1 } }` |
 | `android { pin = 123 }` | `android { version { buildNumber = "123" } }` |
 | `android { shipped = 1001003090 }` | `android { version { publishedBuildNumber = "1001003090" } }` |
-| `ios { marketingVersion = "1.4" }` | `ios { version = "1.4" }` |
+| `ios { marketingVersion = "1.4" }` | `ios { version = "1.4.0" }`, or `ios { version = "1.4"; version { buildNumber = "7" } }` |
 | `locales { pin("en") }` | `locales { tags = listOf("en") }` |
 | `locales { filterAndroidRes = true }` | `android { locales { filterResources = true } }` |
 | `logo { background = file(...) }` | `logo { background = image(file(...)) }` |
