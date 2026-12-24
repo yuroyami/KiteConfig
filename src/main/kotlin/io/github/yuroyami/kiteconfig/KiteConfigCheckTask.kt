@@ -38,8 +38,8 @@ internal enum class KiteConfigDiagnosticReportFormat {
  * | `kitePlan` | what would the mutation tasks write? | no |
  *
  * None of the four writes to your source tree, and none of them needs `dryRun`.
- * Colour is added when a real terminal is attached; `NO_COLOR`, `TERM=dumb`, and
- * `--console=plain` each turn it off, and `-Pkiteconfig.color=true|false` forces it.
+ * Colour needs `--console=rich` or `-Pkiteconfig.color=true`, because the Gradle daemon
+ * cannot tell whether a terminal is attached. `NO_COLOR` and `TERM=dumb` turn it off.
  */
 @DisableCachingByDefault(because = "Reads mutable source-tree state; diagnostics must reflect the current checkout.")
 internal abstract class KiteConfigCheckTask : KiteConfigDiagnosticTaskBase() {
@@ -80,7 +80,7 @@ internal abstract class KiteConfigCheckTask : KiteConfigDiagnosticTaskBase() {
         val report = when (format) {
             KiteConfigDiagnosticReportFormat.JSON -> KiteConfigDiagnosticReports.json(findings)
             KiteConfigDiagnosticReportFormat.SARIF ->
-                KiteConfigDiagnosticReports.sarif(findings, projectRootDir.asFile.orNull)
+                KiteConfigDiagnosticReports.sarif(findings, diagnosticInputs.get().context.projectRootDir, diagnosticInputs.get().context.buildFile)
         }
         writeAtomically(reportFile.asFile.get().toPath(), report)
         logger.lifecycle(

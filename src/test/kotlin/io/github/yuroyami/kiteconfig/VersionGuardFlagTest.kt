@@ -51,6 +51,37 @@ class VersionGuardFlagTest {
         assertTrue(soft.single { it.id == "KTCNFG061" }.detail.contains("ignoreVersionGuards"))
     }
 
+    /** The build and the reports ask one question, so a value of one platform counts in both. */
+    @Test
+    fun `a JVM level of one platform makes an unsupported Kotlin plugin an error`() {
+        fun kgpFinding(configure: KiteConfigExtension.() -> Unit): KiteConfigDiagnostic {
+            val e = ext().apply(configure)
+            val inputs = resolveDiagnosticInputs(
+                e,
+                projectRootDir = File("."),
+                buildFile = File("build.gradle.kts"),
+                census = KiteProjectCensus(kotlinJvmProjects = listOf(":app")),
+                plugins = KitePeerPlugins(
+                    agpOnClasspath = false, agpVersion = null,
+                    kgpOnClasspath = true, kgpVersion = "2.3.20",
+                    composeOnClasspath = false, composeVersion = null,
+                ),
+                modelFindings = { emptyList() },
+            )
+            return KiteConfigDiagnosticEngine.evaluate(inputs.context).single { it.id == "KTCNFG062" }
+        }
+
+        assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, kgpFinding { }.severity)
+        assertEquals(
+            KiteConfigDiagnosticSeverity.ERROR,
+            kgpFinding { desktop.jvm { target.set(17) } }.severity,
+        )
+        assertEquals(
+            KiteConfigDiagnosticSeverity.ERROR,
+            kgpFinding { android.jvm { toolchain.set(21) } }.severity,
+        )
+    }
+
     @Test
     fun `the override activates the adapters an untested version would refuse`() {
         assertTrue(typedIntegrationsActive(supported = true, ignoreGuards = false))

@@ -95,3 +95,25 @@ private fun outOfRange(version: String, property: String): Nothing = throw Gradl
     "kiteConfig: version \"${diagnosticSafeText(version, 255)}\" has a segment too large to encode. " +
         "Set the number yourself with $property.",
 )
+
+/**
+ * The versions after the current one whose Android versionCode is not higher, each with its code.
+ *
+ * Google Play refuses a code that does not grow. The default scheme always grows, so only a
+ * scheme from the build script is tried. A next version the scheme refuses says nothing here.
+ */
+internal fun versionCodeDrops(ext: KiteConfigExtension): List<String> {
+    val scheme = ext.effectiveSchemeFor(KitePlatform.ANDROID).get()
+    val version = ext.deliveredVersion(KitePlatform.ANDROID).orNull
+    if (scheme === VersionSchemes.DEFAULT || version == null || ext.effectiveHasExplicitVersionCode.get()) return emptyList()
+    val now = parseConfigVersion(version, ext.effectiveRebuildFor(KitePlatform.ANDROID).get(), buildNumberProperty("android"))
+    val code = androidVersionCodeFrom(scheme.compute(now))
+    return listOf(
+        ConfigVersion(now.major, now.minor, now.patch + 1, now.rebuild),
+        ConfigVersion(now.major, now.minor + 1, 0, now.rebuild),
+        ConfigVersion(now.major + 1, 0, 0, now.rebuild),
+    ).mapNotNull { next ->
+        val nextCode = runCatching { androidVersionCodeFrom(scheme.compute(next)) }.getOrNull()
+        "${next.major}.${next.minor}.${next.patch} gets $nextCode".takeIf { nextCode != null && nextCode <= code }
+    }
+}

@@ -5,6 +5,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.TaskAction
@@ -26,8 +27,8 @@ import org.gradle.work.DisableCachingByDefault
  * | `kitePlan` | what would the mutation tasks write? | no |
  *
  * None of the four writes to your source tree, and none of them needs `dryRun`.
- * Colour is added when a real terminal is attached; `NO_COLOR`, `TERM=dumb`, and
- * `--console=plain` each turn it off, and `-Pkiteconfig.color=true|false` forces it.
+ * Colour needs `--console=rich` or `-Pkiteconfig.color=true`, because the Gradle daemon
+ * cannot tell whether a terminal is attached. `NO_COLOR` and `TERM=dumb` turn it off.
  */
 @DisableCachingByDefault(because = "Reporting task; prints current state.")
 internal abstract class KiteConfigVerifyTask : DefaultTask() {
@@ -45,6 +46,9 @@ internal abstract class KiteConfigVerifyTask : DefaultTask() {
     @get:Internal abstract val colorEnabled: Property<Boolean>
     @get:Internal abstract val appName: Property<String>
     @get:Internal abstract val versionName: Property<String>
+
+    /** The values that differ from the shared ones, by row title. */
+    @get:Internal abstract val platformValues: MapProperty<String, String>
     @get:Internal abstract val versionCode: Property<Int>
     @get:Internal abstract val androidApplicationId: Property<String>
     @get:Internal abstract val iosBundleId: Property<String>
@@ -108,6 +112,10 @@ internal abstract class KiteConfigVerifyTask : DefaultTask() {
         fun rows(vararg entries: Pair<String, String>) =
             alignedRows(entries.toList(), indent = "    ", console = console)
 
+        val platformRows = runCatching { platformValues.getOrElse(emptyMap()) }.getOrDefault(emptyMap())
+            .map { (title, value) -> title to diagnosticSafeText(value) }
+            .toTypedArray()
+
         logger.lifecycle(
             buildString {
                 appendLine(console.paint("[kiteConfig] Resolved single source of truth", KiteConfigStyle.HEADING))
@@ -120,6 +128,7 @@ internal abstract class KiteConfigVerifyTask : DefaultTask() {
                     "iosBundleId" to show(iosBundleId),
                     "locales" to localeDescription,
                     "ios.sync renameTo" to show(iosSharedModuleName),
+                    *platformRows,
                 ).forEach(::appendLine)
                 appendLine(section("Android"))
                 rows(
