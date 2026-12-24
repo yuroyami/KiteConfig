@@ -159,7 +159,7 @@ selected.
 | `android { version { buildNumber } }` | `Property<String>` | Android store build number, read as one whole number in `1..2_100_000_000`. It follows the scheme unless you assign a value. |
 | `android { version { rebuild } }` | `Property<Int>` | Feeds the scheme as `v.rebuild`. Bump it when Play has already taken the current code. |
 | `android { version { publishedBuildNumber } }` | `Property<String>` | Optional offline lower bound. The next resolved Android code must be greater while Android version propagation is active for a detected app. KiteConfig does not contact a store. |
-| `ios { version }` | `Property<String>` | Apple `MARKETING_VERSION`. It must contain three non-negative integer components. |
+| `ios { version }` | `Property<String>` | Apple `MARKETING_VERSION`. It must contain one to three non-negative integer components. The scheme needs three, so a shorter version also needs `buildNumber`. |
 | `ios { version { buildNumber } }` | `Property<String>` | Apple `CURRENT_PROJECT_VERSION`. It follows the scheme unless you assign a value. An assigned value accepts one to three numeric components. The positive first part may use at most four digits, and each optional later part may use at most two. |
 | `ios { version { rebuild } }` | `Property<Int>` | Feeds the scheme as `v.rebuild` for Apple. Bump it when TestFlight has already taken the current build number. |
 | `appId` | `Property<String>` | Reverse-DNS base for every platform identifier. |
@@ -680,9 +680,12 @@ The migration:
 
 - updates at most one exact local-pod declaration;
 - updates only plain, exact Swift module imports;
-- masks comments, strings, raw strings, and extended regex literals before
+- prints a warning with the file and line of every pod and Swift line that still
+  names the old module;
+- masks comments, strings, raw strings, and regex literals before
   matching imports;
-- stops before any write when it finds an unterminated lexical region;
+- stops before any write when it finds an unterminated lexical region in a file that
+  names the old module, and says which file and line;
 - skips dependency, vendor, build, checkout, user-data, and symlink trees.
 
 It does not rename a directory, update `settings.gradle`, run CocoaPods, or
@@ -894,7 +897,7 @@ Every migration or installer follows these rules:
 - Source snapshots are checked again immediately before commit.
 - A later commit failure rolls back files already changed by that transaction.
 - Swift discovery is limited to depth 32 and 10,000 entries.
-- Each text file is limited to 64 MiB.
+- Each text file is limited to 64 MiB, and `project.pbxproj` to 16 MiB.
 - The combined Apple snapshot and rendered-output budget is 256 MiB.
 - Generated and installed assets use owner IDs, normalized relative paths,
   checksums, lock files, and atomic ownership manifests.

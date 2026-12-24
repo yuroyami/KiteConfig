@@ -99,6 +99,9 @@ public fun iosAppIconCatalogName(directoryName: String): String {
     return validateIosAppIconName(directoryName.removeSuffix(".appiconset"))
 }
 
+/** The parser keeps about 18 bytes for each character, and Gradle runs with a heap of 512 MB. */
+internal const val MAX_PBXPROJ_CHARS = 16 * 1024 * 1024
+
 private fun validatePbxInputs(
     marketingVersion: String?,
     buildNumber: String?,
@@ -165,6 +168,8 @@ public fun rewritePbxproj(
         .toMutableList()
     val changedKeys = linkedSetOf<String>()
     val replacements = mutableListOf<TextReplacement>()
+    if (original.length > MAX_PBXPROJ_CHARS) errors += "project.pbxproj is larger than ${MAX_PBXPROJ_CHARS / (1024 * 1024)} MiB, " +
+        "which is more than KiteConfig can parse in the default Gradle heap"
     val analysis by lazy(LazyThreadSafetyMode.NONE) { analysisFactory(original) }
     if (errors.isEmpty()) {
         // Diagnostics must validate the project graph even when no setting is

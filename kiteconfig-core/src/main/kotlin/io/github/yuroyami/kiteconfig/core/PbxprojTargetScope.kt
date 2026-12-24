@@ -667,6 +667,7 @@ private fun locatePbxListsFromGraph(
  */
 @InternalKiteCoreApi
 public fun iosDeploymentTargetFrom(text: String, targets: Set<String> = emptySet()): String? {
+    if (text.length > MAX_PBXPROJ_CHARS) return null
     val analysis = analyzePbxproj(text)
     if (analysis.structuralErrors().isNotEmpty()) return null
 
@@ -701,6 +702,7 @@ private fun PbxSettingLocation.valueIn(text: String): String? =
  */
 @InternalKiteCoreApi
 public fun iosInfoPlistSettings(text: String, targets: Set<String> = emptySet()): Set<String> {
+    if (text.length > MAX_PBXPROJ_CHARS) return emptySet()
     val analysis = analyzePbxproj(text)
     if (analysis.structuralErrors().isNotEmpty()) return emptySet()
     val spans = analysis.resolveApplicationBuildConfigSpans(targets).spans

@@ -707,4 +707,32 @@ class PbxprojRewriteTest {
         assertEquals(1, Regex("pt-br", RegexOption.IGNORE_CASE).findAll(r.text).count(), r.text)
         assertTrue(r.text.contains("fr"), r.text)
     }
+
+    /** The test JVM has the heap of a default Gradle daemon, 512 MB. */
+    @Test
+    fun `a project at the size limit is rewritten and a larger one is refused`() {
+        val project = checkNotNull(javaClass.getResource("/fixtures/WizardApp.xcodeproj/project.pbxproj")).readText()
+        val anchor = "objects = {\n"
+        val filler = buildString(MAX_PBXPROJ_CHARS) {
+            var index = 0
+            while (true) {
+                val id = "FF%022X".format(index++)
+                val entry = "\t\t$id /* File.swift */ = {isa = PBXFileReference; path = File.swift; sourceTree = \"<group>\"; };\n"
+                if (project.length + length + entry.length > MAX_PBXPROJ_CHARS) break
+                append(entry)
+            }
+            append(" ".repeat(MAX_PBXPROJ_CHARS - project.length - length))
+        }
+        val full = project.replaceFirst(anchor, anchor + filler)
+        assertEquals(MAX_PBXPROJ_CHARS, full.length)
+
+        fun rewrite(text: String) = rewritePbxproj(text, "9.8.7", null, null, null, null)
+
+        val result = rewrite(full)
+        assertTrue(result.errors.isEmpty(), result.errors.toString())
+        assertTrue("MARKETING_VERSION" in result.changedSettings)
+        val refused = rewrite("$full ")
+        assertTrue(refused.errors.single().contains("larger than 16 MiB"), refused.errors.toString())
+        assertTrue(refused.changedSettings.isEmpty())
+    }
 }
