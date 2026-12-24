@@ -383,6 +383,8 @@ entries.
 - On AGP 8, density, ABI, and unrelated resource configurations are preserved.
   The locale-shaped `car` UI-mode qualifier is also preserved. A `car` locale
   is emitted as the unambiguous `b+car`.
+- `he`, `id` and `yi` also keep the folders with the old codes `values-iw`,
+  `values-in` and `values-ji`, which AndroidX and most apps use.
 - The filtered locale list must not be empty.
 - Android libraries are never pruned.
 

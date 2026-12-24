@@ -29,6 +29,15 @@ class LocaleTagsTest {
     }
 
     @Test
+    fun `the Android filter keeps the folders with the old language codes`() {
+        assertEquals(listOf("he", "iw", "id", "in", "yi", "ji"), androidLocaleFilters(listOf("he", "id", "yi")))
+        assertEquals(listOf("he", "iw", "id", "in", "yi", "ji"), androidLocaleFilters(listOf("iw", "in", "ji")))
+        assertEquals(listOf("he-rIL", "iw-rIL"), androidLocaleFilters(listOf("iw-rIL")))
+        assertEquals(listOf("b+he+Hebr", "b+iw+Hebr"), androidLocaleFilters(listOf("he-Hebr")))
+        assertEquals(listOf("en", "pt-rBR", "b+car"), androidLocaleFilters(listOf("en", "pt-BR", "car")))
+    }
+
+    @Test
     fun `accepts locale qualifiers and rejects other resource qualifiers`() {
         listOf("en", "fr", "fil", "pt-rBR", "pt-BR", "b+sr+Latn", "de-CH-1901", "sl-rozaj-biske")
             .forEach { assertTrue(looksLikeLocaleQualifier(it), it) }

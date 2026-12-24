@@ -110,15 +110,35 @@ public fun bcp47ToAndroidQualifier(tag: String): String {
     val locale = Locale.forLanguageTag(canonical)
     val simpleRegion = locale.script.isEmpty() && locale.variant.isEmpty() &&
         locale.country.length == 2 && locale.country.all(Char::isLetter)
-    val ambiguousLanguageOnly = canonical == locale.language &&
+    // Not Locale.getLanguage, which returns the old code when the JVM runs with useOldISOCodes.
+    val language = canonical.substringBefore('-')
+    val ambiguousLanguageOnly = canonical == language &&
         canonical.lowercase(Locale.ROOT) in ANDROID_AMBIGUOUS_NON_LOCALE_QUALIFIERS
     return when {
-        simpleRegion -> "${locale.language}-r${locale.country}"
+        simpleRegion -> "$language-r${locale.country}"
         ambiguousLanguageOnly -> "b+${canonical.replace('-', '+')}"
-        canonical == locale.language -> locale.language
+        canonical == language -> language
         else -> "b+${canonical.replace('-', '+')}"
     }
 }
+
+/** Languages that got a new code, with the old one that Android resource folders still use. */
+private val OLD_ANDROID_LANGUAGES = mapOf("he" to "iw", "id" to "in", "yi" to "ji")
+
+/**
+ * The Android qualifiers that keep the resources of [tags] in the package.
+ *
+ * Hebrew, Indonesian and Yiddish give two entries each, for example `he` and `iw`. The
+ * folder `values-iw` is the usual one, and aapt2 compares the letters without a mapping.
+ */
+@InternalKiteCoreApi
+public fun androidLocaleFilters(tags: Iterable<String>): List<String> = tags.flatMap { tag ->
+    val qualifier = bcp47ToAndroidQualifier(tag)
+    val prefix = if (qualifier.startsWith("b+")) "b+" else ""
+    val rest = qualifier.removePrefix(prefix)
+    val language = rest.takeWhile(Char::isLetter)
+    listOfNotNull(qualifier, OLD_ANDROID_LANGUAGES[language]?.let { prefix + it + rest.removePrefix(language) })
+}.distinct()
 
 /** True only for resource-directory suffixes that can be safely canonicalized. */
 internal fun looksLikeLocaleQualifier(tag: String): Boolean = canonicalLocaleTag(tag) != null

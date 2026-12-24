@@ -1,6 +1,6 @@
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.bcp47ToAndroidQualifier
+import io.github.yuroyami.kiteconfig.core.androidLocaleFilters
 import io.github.yuroyami.kiteconfig.core.validateJavaVersion
 
 /**
@@ -106,7 +106,7 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
         null
     }
     val localeFilters = if (filterResources) {
-        resolve("the locale filters") { canonicalLocalesFor(KitePlatform.ANDROID).get().map(::bcp47ToAndroidQualifier) }
+        resolve("the locale filters") { androidLocaleFilters(canonicalLocalesFor(KitePlatform.ANDROID).get()) }
     } else {
         null
     }
