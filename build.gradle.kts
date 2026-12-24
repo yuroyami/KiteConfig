@@ -226,6 +226,16 @@ tasks.named<Test>("test") {
     inputs.dir(layout.projectDirectory.dir("kiteconfig-core/src/main/kotlin"))
         .withPropertyName("kiteConfigCoreDocumentedSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // The workflow, script, document and image tests read these files from the checkout.
+    inputs.files(
+        fileTree(".github"),
+        fileTree("art"),
+        fileTree("toolchain") { exclude("**/build/**", "**/.kiteconfig/**", "**/.gradle/**", "**/.kotlin/**") },
+        "README.md", "FEATURES.md", "CHANGELOG.md", "CONTRIBUTING.md",
+        "docs/index.md", "docs/requirements.txt", "build.gradle.kts",
+    )
+        .withPropertyName("kiteConfigCheckedRepositoryFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 dependencyLocking {
@@ -357,6 +367,10 @@ tasks.withType<BaseCyclonedxTask>().configureEach {
 // them here, so this repo still builds standalone from a fresh clone.
 dokka {
     moduleName.set("KiteConfig")
+    // A KDoc link that points nowhere is an error, so a renamed type cannot leave one behind.
+    dokkaPublications.configureEach {
+        failOnWarning.set(true)
+    }
     pluginsConfiguration.html {
         customStyleSheets.from(layout.projectDirectory.file("docs/api-theme/kite.css"))
         templatesDir.set(layout.projectDirectory.dir("dokka-templates"))

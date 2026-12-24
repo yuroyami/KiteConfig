@@ -3,7 +3,6 @@ package io.github.yuroyami.kiteconfig
 import io.github.yuroyami.kiteconfig.core.KiteConfigException
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.PbxConfigurationOverride
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.deriveUpgradeUuid
 import io.github.yuroyami.kiteconfig.core.rewritePbxproj
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -41,7 +40,6 @@ class KiteConfigDiagnosticsTest {
     fun `filesystem read failure becomes a finding instead of escaping`() {
         val findings = KiteConfigDiagnosticEngine.evaluate(
             quietContext(
-                propagateAppName = true,
                 appName = "Demo",
                 manifestFile = tempDir, // a directory cannot be read as UTF-8 text
             ),
@@ -61,7 +59,6 @@ class KiteConfigDiagnosticsTest {
 
         val finding = KiteConfigDiagnosticEngine.evaluate(
             quietContext(
-                propagateAppName = true,
                 appName = "Demo",
                 manifestFile = outside,
                 projectRootDir = project,
@@ -86,7 +83,7 @@ class KiteConfigDiagnosticsTest {
         }
 
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateAppName = true, appName = "Demo", manifestFile = manifest),
+            quietContext(appName = "Demo", manifestFile = manifest),
         ).single { it.id == "KTCNFG002" }
 
         assertEquals(KiteConfigDiagnosticSeverity.WARNING, finding.severity)
@@ -112,7 +109,7 @@ class KiteConfigDiagnosticsTest {
         }
 
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateAppName = true, appName = "Demo", manifestFile = manifest),
+            quietContext(appName = "Demo", manifestFile = manifest),
         ).single { it.id == "KTCNFG002" }
 
         assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity)
@@ -132,7 +129,7 @@ class KiteConfigDiagnosticsTest {
         }
 
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateAppName = true, appName = "Demo", manifestFile = manifest),
+            quietContext(appName = "Demo", manifestFile = manifest),
         ).single { it.id == "KTCNFG002" }
 
         assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity)
@@ -140,12 +137,12 @@ class KiteConfigDiagnosticsTest {
 
     @Test
     fun `Android logo diagnostics require the installed launcher resource references`() {
-        val manifest = tempDir.resolve("AndroidManifest.xml")
-        fun finding(icon: String, roundIcon: String?): KiteConfigDiagnostic {
+        val manifest = tempDir.resolve("src/main/AndroidManifest.xml").apply { parentFile.mkdirs() }
+        fun finding(icon: String?, roundIcon: String?): KiteConfigDiagnostic {
             manifest.writeText(
                 """
                 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-                    <application android:icon="$icon"${roundIcon?.let { " android:roundIcon=\"$it\"" }.orEmpty()} />
+                    <application${icon?.let { " android:icon=\"$it\"" }.orEmpty()}${roundIcon?.let { " android:roundIcon=\"$it\"" }.orEmpty()} />
                 </manifest>
                 """.trimIndent(),
             )
@@ -158,11 +155,19 @@ class KiteConfigDiagnosticsTest {
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, stale.severity)
         assertTrue(stale.remediation!!.contains("@mipmap/ic_launcher"), stale.remediation)
 
-        val missingRound = finding("@mipmap/ic_launcher", null)
-        assertEquals(KiteConfigDiagnosticSeverity.WARNING, missingRound.severity)
-
         val aligned = finding("@mipmap/ic_launcher", "@mipmap/ic_launcher_round")
         assertEquals(KiteConfigDiagnosticSeverity.PASS, aligned.severity)
+
+        // The build adds the attributes that no manifest of the module names.
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, finding("@mipmap/ic_launcher", null).severity)
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, finding(null, null).severity)
+
+        // It leaves an attribute alone when another source set names it.
+        val flavor = tempDir.resolve("src/free/AndroidManifest.xml").apply { parentFile.mkdirs() }
+        flavor.writeText("""<manifest><application android:roundIcon="@mipmap/free" /></manifest>""")
+        assertEquals(KiteConfigDiagnosticSeverity.WARNING, finding("@mipmap/ic_launcher", null).severity)
+        flavor.writeText("""<manifest><application android:icon="@mipmap/free" /></manifest>""")
+        assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding(null, null).severity)
     }
 
     @Test
@@ -182,7 +187,6 @@ class KiteConfigDiagnosticsTest {
 
         val finding = KiteConfigDiagnosticEngine.evaluate(
             quietContext(
-                propagateAppName = true,
                 appName = "Demo",
                 syncIos = true,
                 sanitizeIosProject = true,
@@ -210,7 +214,6 @@ class KiteConfigDiagnosticsTest {
 
         val finding = KiteConfigDiagnosticEngine.evaluate(
             quietContext(
-                propagateAppName = true,
                 appName = "Demo",
                 syncIos = true,
                 sanitizeIosProject = true,
@@ -278,34 +281,7 @@ class KiteConfigDiagnosticsTest {
         ).single { it.id == "KTCNFG011" }
 
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity)
-        assertTrue(finding.detail.contains("ITSAppUsesNonExemptEncryption"), finding.detail)
-        assertTrue(finding.detail.contains("<false/>"), finding.detail)
-    }
-
-    @Test
-    fun `plist diagnostic reports KEEP conflicts as intentionally preserved warnings`() {
-        val plist = tempDir.resolve("Info.plist").apply {
-            writeText(
-                plist(
-                    "\t<key>CFBundleDisplayName</key>\n\t<string>Legacy name</string>\n" +
-                        "\t<key>CFBundleName</key>\n\t<string>Legacy name</string>",
-                ),
-            )
-        }
-
-        val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(
-                propagateAppName = true,
-                appName = "Demo",
-                syncIos = true,
-                sanitizeIosProject = true,
-                infoPlistFile = plist,
-                plistConflictPolicy = PlistConflictPolicy.KEEP,
-            ),
-        ).single { it.id == "KTCNFG011" }
-
-        assertEquals(KiteConfigDiagnosticSeverity.WARNING, finding.severity)
-        assertTrue(finding.detail.contains("preserved by conflictPolicy=KEEP"), finding.detail)
+        assertTrue(finding.detail.contains("overwrite ITSAppUsesNonExemptEncryption"), finding.detail)
     }
 
     @Test
@@ -321,17 +297,15 @@ class KiteConfigDiagnosticsTest {
 
         val finding = KiteConfigDiagnosticEngine.evaluate(
             quietContext(
-                propagateAppName = true,
                 appName = "Demo",
                 syncIos = true,
                 sanitizeIosProject = true,
                 infoPlistFile = plist,
-                plistConflictPolicy = PlistConflictPolicy.REPLACE,
             ),
         ).single { it.id == "KTCNFG011" }
 
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity)
-        assertTrue(finding.detail.contains("conflictPolicy=REPLACE"), finding.detail)
+        assertTrue(finding.detail.contains("overwrite CFBundleDisplayName"), finding.detail)
         assertTrue(finding.detail.contains("CFBundleDisplayName"), finding.detail)
     }
 
@@ -342,7 +316,6 @@ class KiteConfigDiagnosticsTest {
         ).bufferedReader().use { it.readText() }
         val pbxproj = tempDir.resolve("project.pbxproj").apply { writeText(original) }
         val context = quietContext(
-            propagateAppName = true,
             appName = "Diagnostic Name",
             syncIos = true,
             pbxprojFile = pbxproj,
@@ -367,22 +340,21 @@ class KiteConfigDiagnosticsTest {
         assertEquals(KiteConfigDiagnosticSeverity.PASS, aligned.severity)
     }
 
-    /** Xcode leaves a safe name like Jetzy unquoted and KiteConfig quotes it. Both spell the same value. */
+    /** Quotes alone make no difference. Both spellings stand for the same value. */
     @Test
     fun `pbx diagnostic passes a project that differs only in quotes`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(alignedAppContext()).single { it.id == "KTCNFG021" }
 
         assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity, finding.toString())
-        // The note names the one setting kiteApplyIos would still rewrite, and no other.
-        assertTrue(finding.detail.contains("PRODUCT_NAME"), finding.detail)
-        listOf("MARKETING_VERSION", "CURRENT_PROJECT_VERSION", "PRODUCT_BUNDLE_IDENTIFIER").forEach {
+        // Nothing is left for kiteApplyIos to write, so no setting is named.
+        listOf("MARKETING_VERSION", "CURRENT_PROJECT_VERSION", "PRODUCT_BUNDLE_IDENTIFIER", "PRODUCT_NAME").forEach {
             assertFalse(finding.detail.contains(it), finding.detail)
         }
     }
 
     @Test
     fun `pbx diagnostic names only the settings whose value differs`() {
-        val finding = KiteConfigDiagnosticEngine.evaluate(alignedAppContext().copy(iosMarketingVersion = "1.5.0"))
+        val finding = KiteConfigDiagnosticEngine.evaluate(alignedAppContext().let { it.copy(ios = it.ios.copy(version = "1.5.0")) })
             .single { it.id == "KTCNFG021" }
 
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity, finding.toString())
@@ -394,13 +366,13 @@ class KiteConfigDiagnosticsTest {
 
     @Test
     fun `pbx diagnostic passes knownRegions that differ only in order`() {
-        // The fixture lists en before Base, as Xcode does. KiteConfig writes Base first.
+        // The fixture lists en before Base, as Xcode does.
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            alignedAppContext().copy(propagateLocaleList = true, locales = listOf("en")),
+            alignedAppContext().let { it.copy(ios = it.ios.copy(locales = listOf("en"))) },
         ).single { it.id == "KTCNFG021" }
 
         assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity, finding.toString())
-        assertTrue(finding.detail.contains("knownRegions"), finding.detail)
+        assertFalse(finding.detail.contains("knownRegions"), finding.detail)
     }
 
     @Test
@@ -478,7 +450,8 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `Android selector diagnostic rejects implicit ambiguity only for active app scope`() {
         val active = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateAppName = true, appName = "Demo").copy(
+            quietContext(appName = "Demo").copy(
+                androidSelectionNeeded = true,
                 detectedAndroidApplicationProjects = listOf(":phone", ":tablet"),
             ),
         ).single { it.id == "KTCNFG070" }
@@ -521,8 +494,7 @@ class KiteConfigDiagnosticsTest {
         val finding = KiteConfigDiagnosticEngine.evaluate(
             quietContext(syncIos = true).copy(
                 iosTargetNames = listOf("Phone", "Tablet"),
-                iosBundleId = "com.example.demo",
-                propagateBundleId = true,
+                ios = KiteDeliveredValues(appId = "com.example.demo"),
             ),
         ).single { it.id == "KTCNFG071" }
 
@@ -533,7 +505,7 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `long cross-platform app name warns for Apple bundle-name UX`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(syncIos = true, propagateAppName = true, appName = "Sixteen CharName"),
+            quietContext(syncIos = true, appName = "Sixteen CharName"),
         ).single { it.id == "KTCNFG012" }
 
         assertEquals(KiteConfigDiagnosticSeverity.WARNING, finding.severity)
@@ -601,12 +573,12 @@ class KiteConfigDiagnosticsTest {
 
     @Test
     fun `desktop identity reports SKIPPED when the block is off and PASS listing what propagates when on`() {
-        val off = KiteConfigDiagnosticEngine.evaluate(quietContext().copy(propagateDesktop = false))
+        val off = KiteConfigDiagnosticEngine.evaluate(quietContext())
             .single { it.id == "KTCNFG080" }
         assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, off.severity, off.toString())
 
         val on = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateAppName = true, appName = "Demo").copy(propagateDesktop = true),
+            desktopContext(KiteDeliveredValues(appName = "Demo")),
         ).single { it.id == "KTCNFG080" }
         assertEquals(KiteConfigDiagnosticSeverity.PASS, on.severity, on.toString())
         assertTrue(on.detail.contains("packageName"), on.detail)
@@ -614,34 +586,58 @@ class KiteConfigDiagnosticsTest {
 
     @Test
     fun `desktop identity warns when enabled with nothing configured to propagate`() {
-        val finding = KiteConfigDiagnosticEngine.evaluate(quietContext().copy(propagateDesktop = true))
+        val finding = KiteConfigDiagnosticEngine.evaluate(desktopContext())
             .single { it.id == "KTCNFG080" }
         assertEquals(KiteConfigDiagnosticSeverity.WARNING, finding.severity, finding.toString())
     }
 
     @Test
-    fun `desktop icons is SKIPPED when logo skips desktop`() {
-        val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(propagateDesktop = true, desktopIconsExplicit = false),
-        ).single { it.id == "KTCNFG081" }
-        assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, finding.severity, finding.toString())
-        assertTrue(finding.detail.contains("skips desktop"), finding.detail)
+    fun `desktop icons pass when logo art flows and are SKIPPED when none does`() {
+        val on = KiteConfigDiagnosticEngine.evaluate(desktopContext(KiteDeliveredValues(logo = true)))
+            .single { it.id == "KTCNFG081" }
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, on.severity, on.toString())
+
+        val off = KiteConfigDiagnosticEngine.evaluate(desktopContext()).single { it.id == "KTCNFG081" }
+        assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, off.severity, off.toString())
     }
 
+    /** With no desktop application there is nothing to write to, so nothing can be wrong. */
     @Test
-    fun `desktop icons passes an explicit icons = true backed by a logo block`() {
-        val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateLogo = true).copy(propagateDesktop = true, desktopIconsExplicit = true),
-        ).single { it.id == "KTCNFG081" }
-        assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity, finding.toString())
+    fun `desktop checks are SKIPPED when the project has no desktop application`() {
+        val findings = KiteConfigDiagnosticEngine.evaluate(
+            quietContext().copy(
+                desktopEnabled = true,
+                desktop = KiteDeliveredValues(appName = "9Lives", appId = "com.acme_app", version = "1.300.0"),
+            ),
+        )
+        listOf("KTCNFG080", "KTCNFG081", "KTCNFG084", "KTCNFG085", "KTCNFG086", "KTCNFG087").forEach { id ->
+            val finding = findings.single { it.id == id }
+            assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, finding.severity, finding.toString())
+        }
     }
 
+    /** The same problem stops a build, or not, depending on the installer formats of the project. */
     @Test
-    fun `desktop icons is SKIPPED when no logo art flows`() {
-        val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(propagateDesktop = true, desktopIconsExplicit = false),
-        ).single { it.id == "KTCNFG081" }
-        assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, finding.severity, finding.toString())
+    fun `a packaging problem is an error only for a format the project builds`() {
+        fun severities(formats: Set<String>?, linuxName: String? = null) = KiteConfigDiagnosticEngine.evaluate(
+            desktopContext(KiteDeliveredValues(appName = "9Lives", version = "1.300.0"), formats)
+                .copy(desktopLinuxPackageName = linuxName),
+        ).associate { it.id to it.severity }
+
+        val both = severities(setOf("Deb", "Msi"))
+        assertEquals(KiteConfigDiagnosticSeverity.ERROR, both["KTCNFG085"])
+        assertEquals(KiteConfigDiagnosticSeverity.ERROR, both["KTCNFG086"])
+
+        val mac = severities(setOf("Dmg"))
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, mac["KTCNFG085"])
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, mac["KTCNFG086"])
+
+        val unreadable = severities(null)
+        assertEquals(KiteConfigDiagnosticSeverity.WARNING, unreadable["KTCNFG085"])
+        assertEquals(KiteConfigDiagnosticSeverity.WARNING, unreadable["KTCNFG086"])
+
+        assertEquals(KiteConfigDiagnosticSeverity.ERROR, severities(setOf("Deb"), "Bad Name")["KTCNFG086"])
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, severities(setOf("Deb"), "nine-lives")["KTCNFG086"])
     }
 
     @Test
@@ -672,7 +668,7 @@ class KiteConfigDiagnosticsTest {
     fun `desktop application selection reports ambiguity across detected candidates`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
             quietContext().copy(
-                propagateDesktop = true,
+                desktopEnabled = true,
                 detectedDesktopApplicationProjects = listOf(":deskA", ":deskB"),
             ),
         ).single { it.id == "KTCNFG083" }
@@ -684,7 +680,7 @@ class KiteConfigDiagnosticsTest {
     fun `desktop application selection rejects an unknown explicit selector`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
             quietContext().copy(
-                propagateDesktop = true,
+                desktopEnabled = true,
                 desktopApplicationProjects = listOf(":missing"),
                 detectedDesktopApplicationProjects = listOf(":deskA"),
             ),
@@ -697,7 +693,7 @@ class KiteConfigDiagnosticsTest {
     fun `desktop application selection passes a selector matching the sole detected app`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
             quietContext().copy(
-                propagateDesktop = true,
+                desktopEnabled = true,
                 desktopApplicationProjects = listOf(":deskA"),
                 detectedDesktopApplicationProjects = listOf(":deskA"),
             ),
@@ -708,7 +704,7 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `desktop bundle identifier rejects an illegal derived value`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(propagateDesktop = true, propagateBundleId = true, desktopBundleId = "com.acme_app"),
+            desktopContext(KiteDeliveredValues(appId = "com.acme_app")),
         ).single { it.id == "KTCNFG084" }
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity, finding.toString())
     }
@@ -716,7 +712,7 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `desktop bundle identifier passes a legal derived value`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(propagateDesktop = true, propagateBundleId = true, desktopBundleId = "com.acme.app"),
+            desktopContext(KiteDeliveredValues(appId = "com.acme.app")),
         ).single { it.id == "KTCNFG084" }
         assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity, finding.toString())
     }
@@ -724,7 +720,7 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `desktop package version warns on an over-cap or unparseable component but passes within-cap or absent ones`() {
         val overCap = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(propagateDesktop = true, propagateVersion = true, versionName = "1.300.0"),
+            desktopContext(KiteDeliveredValues(version = "1.300.0")),
         ).single { it.id == "KTCNFG085" }
         assertEquals(KiteConfigDiagnosticSeverity.WARNING, overCap.severity)
 
@@ -732,19 +728,19 @@ class KiteConfigDiagnosticsTest {
         // validateDesktopPackageVersion throws on when Msi/Exe is a target format.
         // Doctor must warn, not PASS: a PASS here would contradict a real build failure.
         val suffixed = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(propagateDesktop = true, propagateVersion = true, versionName = "1.4.0-beta1"),
+            desktopContext(KiteDeliveredValues(version = "1.4.0-beta1")),
         ).single { it.id == "KTCNFG085" }
         assertEquals(KiteConfigDiagnosticSeverity.WARNING, suffixed.severity)
 
         val withinCap = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(propagateDesktop = true, propagateVersion = true, versionName = "1.4.0"),
+            desktopContext(KiteDeliveredValues(version = "1.4.0")),
         ).single { it.id == "KTCNFG085" }
         assertEquals(KiteConfigDiagnosticSeverity.PASS, withinCap.severity)
 
         // The build component is ABSENT here, not unparseable, so it defaults to 0
         // and still passes; only a component that is present and fails to parse warns.
         val absentComponent = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(propagateDesktop = true, propagateVersion = true, versionName = "1.4"),
+            desktopContext(KiteDeliveredValues(version = "1.4")),
         ).single { it.id == "KTCNFG085" }
         assertEquals(KiteConfigDiagnosticSeverity.PASS, absentComponent.severity)
     }
@@ -752,13 +748,13 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `desktop Linux package name reports the derived slug or a resolution failure`() {
         val derived = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateAppName = true, appName = "Jetzy").copy(propagateDesktop = true),
+            desktopContext(KiteDeliveredValues(appName = "Jetzy"), formats = setOf("Deb")),
         ).single { it.id == "KTCNFG086" }
         assertEquals(KiteConfigDiagnosticSeverity.PASS, derived.severity, derived.toString())
         assertTrue(derived.detail.contains("jetzy"), derived.detail)
 
         val unresolvable = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateAppName = true, appName = "!!!").copy(propagateDesktop = true),
+            desktopContext(KiteDeliveredValues(appName = "!!!"), formats = setOf("Deb")),
         ).single { it.id == "KTCNFG086" }
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, unresolvable.severity, unresolvable.toString())
     }
@@ -766,8 +762,7 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `desktop Linux package name passes an explicit override without deriving anything`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(propagateAppName = true, appName = "!!!").copy(
-                propagateDesktop = true,
+            desktopContext(KiteDeliveredValues(appName = "!!!"), formats = setOf("Deb")).copy(
                 desktopLinuxPackageName = "jetzy-linux",
             ),
         ).single { it.id == "KTCNFG086" }
@@ -777,17 +772,12 @@ class KiteConfigDiagnosticsTest {
 
     @Test
     fun `windows upgrade code is SKIPPED by default and PASS with the derived value once opted in`() {
-        val off = KiteConfigDiagnosticEngine.evaluate(quietContext().copy(propagateDesktop = true))
+        val off = KiteConfigDiagnosticEngine.evaluate(desktopContext())
             .single { it.id == "KTCNFG087" }
         assertEquals(KiteConfigDiagnosticSeverity.SKIPPED, off.severity, off.toString())
 
         val on = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(
-                propagateDesktop = true,
-                propagateBundleId = true,
-                desktopDeriveUpgradeUuid = true,
-                appId = "com.acme.app",
-            ),
+            desktopContext(KiteDeliveredValues(appId = "com.acme.app")).copy(desktopDeriveUpgradeUuid = true),
         ).single { it.id == "KTCNFG087" }
         assertEquals(KiteConfigDiagnosticSeverity.PASS, on.severity, on.toString())
         assertTrue(on.detail.contains(deriveUpgradeUuid("com.acme.app")), on.detail)
@@ -893,13 +883,7 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `enabled Android resource filtering rejects an empty locale allow-list`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            KiteConfigDiagnosticContext(
-                propagateAppName = false,
-                propagateBundleId = false,
-                propagateVersion = false,
-                propagateLocaleList = false,
-                filterAndroidResources = true,
-            ),
+            quietContext().copy(filterAndroidResources = true),
         ).single { it.id == "KTCNFG040" }
 
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity)
@@ -907,37 +891,43 @@ class KiteConfigDiagnosticsTest {
     }
 
     private fun quietContext(
-        propagateAppName: Boolean = false,
         appName: String? = null,
         manifestFile: File? = null,
         syncIos: Boolean = false,
         sanitizeIosProject: Boolean = false,
         infoPlistFile: File? = null,
         usesNonExemptEncryption: Boolean? = null,
-        plistConflictPolicy: PlistConflictPolicy = PlistConflictPolicy.FAIL,
         pbxprojFile: File? = null,
         propagateLogo: Boolean = false,
         appiconsetDir: File? = null,
         androidResDir: File? = null,
         projectRootDir: File? = tempDir,
-    ) = KiteConfigDiagnosticContext(
-        propagateAppName = propagateAppName,
-        appName = appName,
-        propagateVersion = false,
-        propagateLocaleList = false,
-        manifestFile = manifestFile,
-        syncIos = syncIos,
-        sanitizeIosProject = sanitizeIosProject,
-        infoPlistFile = infoPlistFile,
-        usesNonExemptEncryption = usesNonExemptEncryption,
-        plistConflictPolicy = plistConflictPolicy,
-        pbxprojFile = pbxprojFile,
-        propagateLogo = propagateLogo,
-        appiconsetDir = appiconsetDir,
-        androidResDir = androidResDir,
-        projectRootDir = projectRootDir,
-        kgpRequired = false,
-    )
+    ): KiteConfigDiagnosticContext {
+        val values = KiteDeliveredValues(appName = appName, logo = propagateLogo)
+        return KiteConfigDiagnosticContext(
+            android = values,
+            ios = values,
+            desktop = values,
+            androidManifestFiles = listOfNotNull(manifestFile),
+            androidResDirs = listOfNotNull(androidResDir),
+            syncIos = syncIos,
+            sanitizeIosProject = sanitizeIosProject,
+            infoPlistFile = infoPlistFile,
+            usesNonExemptEncryption = usesNonExemptEncryption,
+            pbxprojFile = pbxprojFile,
+            appiconsetDir = appiconsetDir,
+            projectRootDir = projectRootDir,
+        )
+    }
+
+    /** A project with one desktop application that receives [values]. */
+    private fun desktopContext(values: KiteDeliveredValues = KiteDeliveredValues(), formats: Set<String>? = null) =
+        quietContext().copy(
+            desktopEnabled = true,
+            detectedDesktopApplicationProjects = listOf(":desk"),
+            desktop = values,
+            desktopFormats = formats,
+        )
 
     /** The model the AlignedApp fixture already matches. The fixture writes PRODUCT_NAME without quotes. */
     private fun alignedAppContext(): KiteConfigDiagnosticContext {
@@ -945,12 +935,13 @@ class KiteConfigDiagnosticsTest {
             javaClass.getResourceAsStream("/fixtures/AlignedApp.xcodeproj/project.pbxproj"),
         ) { "aligned Xcode fixture is missing" }.bufferedReader().use { it.readText() }
         val pbxproj = tempDir.resolve("project.pbxproj").apply { writeText(fixture) }
-        return quietContext(propagateAppName = true, appName = "Jetzy", syncIos = true, pbxprojFile = pbxproj).copy(
-            propagateVersion = true,
-            iosMarketingVersion = "1.4.0",
-            iosBuildNumber = "1001004000",
-            propagateBundleId = true,
-            iosBundleId = "com.example.jetzy",
+        return quietContext(syncIos = true, pbxprojFile = pbxproj).copy(
+            ios = KiteDeliveredValues(
+                appName = "Jetzy",
+                version = "1.4.0",
+                buildNumber = "1001004000",
+                appId = "com.example.jetzy",
+            ),
         )
     }
 
@@ -970,23 +961,101 @@ class KiteConfigDiagnosticsTest {
      */
     @Test
     fun `an iOS project is told when its changes land in the next Xcode build`() {
-        val automatic = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(syncIos = true).copy(autoRewrites = true),
-        ).single { it.id == "KTCNFG095" }
-        assertEquals(KiteConfigDiagnosticSeverity.WARNING, automatic.severity)
+        val pbxproj = tempDir.resolve("project.pbxproj").apply { writeText("not read here") }
+        val ios = quietContext(syncIos = true, pbxprojFile = pbxproj)
+        val automatic = KiteConfigDiagnosticEngine.evaluate(ios.copy(autoRewrites = true))
+            .single { it.id == "KTCNFG095" }
+        // Advice about timing, not a defect, so a strict check on an aligned project still passes.
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, automatic.severity)
         assertTrue(automatic.detail.contains("next Xcode build"), automatic.detail)
-        assertTrue(automatic.remediation!!.contains("kiteApplyIos"), automatic.remediation)
-        assertTrue(automatic.remediation!!.contains("sync Gradle"), automatic.remediation)
+        assertTrue(automatic.detail.contains("kiteApplyIos"), automatic.detail)
+        assertTrue(automatic.detail.contains("Sync Gradle"), automatic.detail)
 
-        val manual = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(syncIos = true),
-        ).single { it.id == "KTCNFG095" }
+        val manual = KiteConfigDiagnosticEngine.evaluate(ios).single { it.id == "KTCNFG095" }
         assertTrue(manual.detail.contains("changes no iOS file"), manual.detail)
 
-        // Nothing to warn about when iOS is not in the picture.
-        assertTrue(
-            KiteConfigDiagnosticEngine.evaluate(quietContext()).none { it.id == "KTCNFG095" },
+        // Nothing to say when iOS is not in the picture, or when there is no Xcode project.
+        assertTrue(KiteConfigDiagnosticEngine.evaluate(quietContext()).none { it.id == "KTCNFG095" })
+        assertTrue(KiteConfigDiagnosticEngine.evaluate(quietContext(syncIos = true)).none { it.id == "KTCNFG095" })
+    }
+
+    @Test
+    fun `automatic application is a passing finding`() {
+        val finding = KiteConfigDiagnosticEngine.evaluate(quietContext().copy(autoRewrites = true))
+            .single { it.id == "KTCNFG094" }
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity)
+    }
+
+    /** Each platform is compared with its own value, not with the shared one. */
+    @Test
+    fun `a check reads the value of its own platform`() {
+        val manifest = tempDir.resolve("AndroidManifest.xml").apply {
+            writeText(
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">" +
+                    "<application android:label=\"Hand\" /></manifest>",
+            )
+        }
+        val findings = KiteConfigDiagnosticEngine.evaluate(
+            alignedAppContext().copy(
+                android = KiteDeliveredValues(appName = "Droid"),
+                desktop = KiteDeliveredValues(appName = "Desk"),
+                androidManifestFiles = listOf(manifest),
+            ),
         )
+
+        assertEquals("Droid", findings.single { it.id == "KTCNFG002" }.expected)
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, findings.single { it.id == "KTCNFG021" }.severity)
+    }
+
+    @Test
+    fun `the splash theme is read from the manifest of the application`() {
+        val manifest = tempDir.resolve("AndroidManifest.xml").apply {
+            writeText(
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">" +
+                    "<application android:theme=\"@style/Mine\" /></manifest>",
+            )
+        }
+        val finding = KiteConfigDiagnosticEngine.evaluate(
+            quietContext(manifestFile = manifest).copy(android = KiteDeliveredValues(splash = true), splashThemeSet = true),
+        ).single { it.id == "KTCNFG092" }
+
+        assertEquals(KiteConfigDiagnosticSeverity.WARNING, finding.severity)
+        assertEquals("@style/Mine", finding.actual)
+        assertEquals(manifest.path, finding.location)
+    }
+
+    @Test
+    fun `a scheme that gives a later version no higher code is a warning`() {
+        val context = quietContext().copy(android = KiteDeliveredValues(version = "1.4.0", buildNumber = "140"))
+        val growing = KiteConfigDiagnosticEngine.evaluate(context).single { it.id == "KTCNFG050" }
+        assertEquals(KiteConfigDiagnosticSeverity.PASS, growing.severity)
+        assertEquals("1.4.0 derives to 140.", growing.detail)
+
+        val falling = KiteConfigDiagnosticEngine.evaluate(context.copy(versionCodeDrops = listOf("1.5.0 gets 15")))
+            .single { it.id == "KTCNFG050" }
+        assertEquals(KiteConfigDiagnosticSeverity.WARNING, falling.severity)
+        assertTrue(falling.detail.contains("1.5.0 gets 15"), falling.detail)
+    }
+
+    /** Code scanning drops a result without a location, so every result gets one. */
+    @Test
+    fun `sarif points a finding without a file at the root build script`() {
+        val project = tempDir.resolve("checkout").apply { mkdirs() }
+        val report = KiteConfigDiagnosticReports.sarif(
+            listOf(KiteConfigDiagnostic("KTCNFG100", KiteConfigDiagnosticSeverity.ERROR, "Model", "broken")),
+            project,
+            project.resolve("build.gradle.kts"),
+        )
+
+        assertTrue(report.contains("{\"uri\": \"build.gradle.kts\"}, \"region\": {\"startLine\": 1}"), report)
+    }
+
+    @Test
+    fun `a Windows path under the project is relative whatever the case of the drive`() {
+        assertEquals("app/src/My%20File.xml", sarifArtifactUri("c:\\Work Tree\\app\\src\\My File.xml", "C:\\work tree"))
+        assertEquals("file:///C:/other/File.xml", sarifArtifactUri("C:\\other\\File.xml", "C:\\work tree"))
+        assertEquals("file:///srv/other/File.xml", sarifArtifactUri("/srv/other/File.xml", "/srv/work"))
+        assertEquals("a/File.xml", sarifArtifactUri("/srv/work/b/../a/File.xml", "/srv/work"))
     }
 
     /** A Debug configuration with the debug identity is aligned only when the doctor knows it is meant to differ. */
@@ -1007,7 +1076,7 @@ class KiteConfigDiagnosticsTest {
         assertTrue(rewritten.errors.isEmpty(), rewritten.errors.toString())
         val pbxproj = tempDir.resolve("project.pbxproj").apply { writeText(rewritten.text) }
         val base = quietContext(syncIos = true, pbxprojFile = pbxproj)
-            .copy(propagateBundleId = true, iosBundleId = "com.example.jetzy")
+            .copy(ios = KiteDeliveredValues(appId = "com.example.jetzy"))
 
         val unaware = KiteConfigDiagnosticEngine.evaluate(base).single { it.id == "KTCNFG021" }
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, unaware.severity)

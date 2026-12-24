@@ -3,30 +3,31 @@ package io.github.yuroyami.kiteconfig
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_COLORSET
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_IMAGESET
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
+import io.github.yuroyami.kiteconfig.core.ModuleReference
 import io.github.yuroyami.kiteconfig.core.PbxConfigurationOverride
 import io.github.yuroyami.kiteconfig.core.PlannedTextChange
-import io.github.yuroyami.kiteconfig.core.PlistArrayEntry
-import io.github.yuroyami.kiteconfig.core.PlistBoolEntry
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
-import io.github.yuroyami.kiteconfig.core.PlistStringEntry
+import io.github.yuroyami.kiteconfig.core.PlistSanitizeResult
 import io.github.yuroyami.kiteconfig.core.Utf8FileSnapshot
 import io.github.yuroyami.kiteconfig.core.applyTextRewritePlan
 import io.github.yuroyami.kiteconfig.core.iosAppIconCatalogName
+import io.github.yuroyami.kiteconfig.core.iosDeploymentTargetFrom
 import io.github.yuroyami.kiteconfig.core.iosSplashCatalogIdentity
 import io.github.yuroyami.kiteconfig.core.iosSplashManifestFile
 import io.github.yuroyami.kiteconfig.core.iosSplashOwnedPaths
 import io.github.yuroyami.kiteconfig.core.mergeIosSplashLaunchScreen
 import io.github.yuroyami.kiteconfig.core.parseIosSplashColor
 import io.github.yuroyami.kiteconfig.core.planPodfileRewrite
+import io.github.yuroyami.kiteconfig.core.planSwiftRewrite
 import io.github.yuroyami.kiteconfig.core.planTextChange
 import io.github.yuroyami.kiteconfig.core.readBoundedLogoPng
 import io.github.yuroyami.kiteconfig.core.readUtf8SnapshotStrict
+import io.github.yuroyami.kiteconfig.core.recoverStoppedRewrite
+import io.github.yuroyami.kiteconfig.core.removeIosSplashLaunchScreen
 import io.github.yuroyami.kiteconfig.core.renderIosSplashAssets
 import io.github.yuroyami.kiteconfig.core.requireContainedPath
 import io.github.yuroyami.kiteconfig.core.requireSwiftModuleIdentifier
 import io.github.yuroyami.kiteconfig.core.rewritePbxproj
-import io.github.yuroyami.kiteconfig.core.rewriteSwiftImport
-import io.github.yuroyami.kiteconfig.core.sanitizeInfoPlist
+import io.github.yuroyami.kiteconfig.core.validateUniversalAppIconDeploymentTarget
 import io.github.yuroyami.kiteconfig.core.writeIosSplashAssets
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -35,8 +36,11 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 import java.awt.Color
@@ -53,6 +57,7 @@ import java.util.EnumSet
 
 internal const val MAX_IOS_SWIFT_TRAVERSAL_DEPTH = 32
 internal const val MAX_IOS_SWIFT_TRAVERSAL_ENTRIES = 10_000
+private const val MAX_REPORTED_LEFTOVERS = 50
 internal const val MAX_IOS_TEXT_REWRITE_BATCH_BYTES = 256L * 1024L * 1024L
 
 private val IOS_SWIFT_PRUNED_DIRS = setOf(
@@ -78,14 +83,6 @@ internal class IosTextRewriteBudget(
     fun recordOutput(text: String, label: String) {
         val size = text.toByteArray(StandardCharsets.UTF_8).size.toLong()
         outputBytes = addBounded(outputBytes, size, "output", label)
-    }
-
-    fun verifyBeforeCommit(changes: List<PlannedTextChange>) {
-        val plannedSnapshots = changes.sumOf { it.originalBytes?.size?.toLong() ?: 0L }
-        val plannedOutputs = changes.sumOf { it.newText.toByteArray(StandardCharsets.UTF_8).size.toLong() }
-        check(plannedSnapshots <= snapshotBytes && plannedOutputs <= outputBytes) {
-            "iOS text rewrite budget accounting omitted a planned snapshot or output"
-        }
     }
 
     private fun addBounded(current: Long, added: Long, kind: String, label: String): Long {
@@ -198,12 +195,12 @@ internal fun discoverIosSwiftFiles(
  *
  * | Rail | Behaviour |
  * |---|---|
- * | Explicit only | never runs as part of an ordinary build; you invoke it by name |
+ * | Explicit only | runs when you invoke it by name. An ordinary build runs it only with `autoApply` on |
  * | Authorized | the matching DSL block must be configured, or the task is skipped |
  * | `-Pkiteconfig.dryRun=true` | reports what it would write **and remove**, changes nothing |
  * | `-Pkiteconfig.backups=true` | keeps a recovery copy before replacing anything (default) |
  * | Ownership | refuses to overwrite or delete a file it does not own |
- * | Atomic | staged then swapped, so an interrupted run leaves the tree intact |
+ * | Atomic per file | each file is replaced in one step. A failed run is rolled back, a killed run can be repeated |
  *
  * Both `-P` switches accept exactly `true` or `false`; anything else fails the
  * build rather than being read as `false`.
@@ -257,7 +254,6 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
     @get:Input abstract val sanitizeSourcePlist: Property<Boolean>
     @get:Input @get:Optional abstract val usesNonExemptEncryption: Property<Boolean>
     @get:Input @get:Optional abstract val proMotion120Hz: Property<Boolean>
-    @get:Input abstract val plistConflictPolicy: Property<PlistConflictPolicy>
 
     @get:Input abstract val dryRun: Property<Boolean>
     @get:Input abstract val backup: Property<Boolean>
@@ -275,8 +271,11 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
     @get:Input @get:Optional abstract val splashDarkColor: Property<String>
 
     /** Validated at execution like the other source paths, so a missing file gets an actionable message. */
-    @get:Internal abstract val splashImage: RegularFileProperty
-    @get:Internal abstract val splashDarkImage: RegularFileProperty
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
+    abstract val splashImage: RegularFileProperty
+
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
+    abstract val splashDarkImage: RegularFileProperty
 
     @TaskAction
     fun sync() {
@@ -285,10 +284,12 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         } catch (failure: IllegalArgumentException) {
             throw GradleException("Unsafe iOS migration root: ${failure.message}", failure)
         }
+        recoverStoppedRewrites(root, listOf(pbxprojFile.asFile.orNull, podfile.asFile.orNull), dryRun.get())
         val plan = mutableListOf<PlannedTextChange>()
         val summary = mutableListOf<String>()
         val budget = IosTextRewriteBudget()
-        if (sanitizeSourcePlist.get() || splashEnabled.get()) planInfoPlist(root, plan, summary, budget)
+        val splashRemoval = if (splashEnabled.get()) null else installedSplash(root)
+        val splashReachesApp = planInfoPlist(root, plan, summary, budget, removeSplash = splashRemoval != null)
         planPbxproj(root, plan, summary, budget)
         if (propagateSharedModule.get()) {
             val iosRoot = try {
@@ -302,12 +303,11 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         // Rendered and validated before anything is committed. This used to run
         // after the plist and project file were already written, so art that failed
         // to decode left metadata referring to an asset that was never installed.
-        val splash = if (splashEnabled.get()) prepareSplashAssets(root) else null
+        val splash = if (splashEnabled.get() && splashReachesApp) prepareSplashAssets(root) else null
 
         if (plan.isEmpty()) {
             logger.info("[kiteConfig] iOS migration plan is empty; no source files need changes.")
         } else {
-            budget.verifyBeforeCommit(plan)
             val applied = applyTextRewritePlan(root, plan, backup.get(), dryRun.get(), logger.asKiteLog())
             if (applied.dryRun) {
                 logger.lifecycle("[kiteConfig] iOS migration plan: ${applied.planned} file(s); dry-run left all files untouched.")
@@ -316,35 +316,44 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
             }
         }
         // The catalog entries follow the committed plist, so a refused plist plan
-        // never leaves splash assets behind that nothing references.
-        if (splash != null) installSplashAssets(root, splash) else removeSplashAssets(root)
+        // never leaves splash assets behind that nothing references, and a plist
+        // never names an asset that is already gone.
+        if (splash != null) installSplashAssets(root, splash)
+        if (splashRemoval != null) removeSplashAssets(root, splashRemoval)
+    }
+
+    /** A launch screen that an earlier run installed, found by its receipt. */
+    private class InstalledSplash(val assets: java.io.File, val identity: String, val manifest: java.io.File)
+
+    private fun installedSplash(root: java.io.File): InstalledSplash? {
+        val assets = appiconsetDir.asFile.orNull?.parentFile?.takeIf { it.isDirectory } ?: return null
+        val identity = runCatching { iosSplashCatalogIdentity(root, assets) }.getOrNull() ?: return null
+        val manifest = iosSplashManifestFile(assets, identity).takeIf { it.isFile } ?: return null
+        return InstalledSplash(assets, identity, manifest)
     }
 
     /**
      * Takes back a launch screen this plugin installed and nobody wants now.
      *
-     * Turning a feature off used to leave its files on disk and its keys in the
-     * plist, so the app kept showing something the build script no longer
-     * mentions. Only files the receipt still vouches for are removed.
+     * [planInfoPlist] has removed the plist entries by now. Only files the receipt still
+     * vouches for are removed, and a folder goes only when nothing else is in it.
      */
-    private fun removeSplashAssets(root: java.io.File) {
-        val appicon = appiconsetDir.asFile.orNull ?: return
-        val assets = appicon.parentFile ?: return
-        if (!assets.isDirectory) return
-        val identity = runCatching { iosSplashCatalogIdentity(root, assets) }.getOrNull() ?: return
-        val manifest = iosSplashManifestFile(assets, identity)
-        if (!manifest.isFile) return
-
+    private fun removeSplashAssets(root: java.io.File, installed: InstalledSplash) {
+        val assets = installed.assets
+        val identity = installed.identity
         if (dryRun.get()) {
             logger.lifecycle("[kiteConfig][dry-run] would remove the iOS splash assets owned by $identity.")
             return
         }
         val removed = OwnedOutputSafety.removeInstalledFiles(
             installationRoot = assets,
-            manifestFile = manifest,
+            manifestFile = installed.manifest,
             projectRoot = root,
             owner = identity,
         )
+        iosSplashOwnedPaths(assets, withDarkImage = true).map { it.parentFile }.distinct()
+            .filter { it.isDirectory && it.list().isNullOrEmpty() }
+            .forEach { it.delete() }
         if (removed.isNotEmpty()) {
             logger.lifecycle(
                 "[kiteConfig] iOS splash is off, so ${removed.size} asset(s) it installed were removed from " +
@@ -353,105 +362,102 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         }
     }
 
+    /**
+     * Plans every plist edit of this run as one change.
+     *
+     * Returns false when there is no iOS app here, so a splash has nowhere to go.
+     */
     private fun planInfoPlist(
         root: java.io.File,
         plan: MutableList<PlannedTextChange>,
         summary: MutableList<String>,
         budget: IosTextRewriteBudget,
-    ) {
-        val configured = infoPlistFile.asFile.get()
+        removeSplash: Boolean,
+    ): Boolean {
+        val splash = splashEnabled.get()
+        val facts = if (sanitizeSourcePlist.get()) plistFacts() else IosPlistFacts()
+        if (facts.isEmpty && !splash && !removeSplash) return true
+        val explicit = infoPlistExplicit.get()
+        val pbxproj = pbxprojFile.asFile.orNull
+        val choice = chooseIosInfoPlist(infoPlistFile.asFile.get(), explicit, pbxproj, targetNames.get())
+        val configured = choice.file
+        recoverStoppedRewrites(root, listOf(configured), dryRun.get())
         val file = try {
             requireContainedPath(root, configured, mustExist = configured.exists())
         } catch (failure: IllegalArgumentException) {
             throw GradleException("Unsafe Info.plist path: ${failure.message}", failure)
         }
+        choice.namedByXcode?.let {
+            logger.warn(
+                "[kiteConfig] ios { infoPlist { path } } is ${displayProjectPath(root, file)}, but the Xcode target " +
+                    "reads ${displayProjectPath(root, it)}. Changes to the first file do not reach the app.",
+            )
+        }
         if (!file.exists()) {
-            // No source plist means a generated one, which KiteConfig does not
-            // maintain. Only say something when the path was chosen by hand.
-            if (infoPlistExplicit.getOrElse(false)) {
+            // No source plist means a generated one, which KiteConfig does not maintain.
+            if (explicit) {
                 throw GradleException(
                     "kiteConfig { ios { infoPlist { path } } } points at a file that does not exist: " +
                         "${file.path}. Fix the path, or remove it if the project generates its plist.",
                 )
             }
+            val needPlist = listOfNotNull("splash { enabled }".takeIf { splash }) + facts.plistOnlySettings
+            if (needPlist.isNotEmpty() && pbxproj?.isFile == true) {
+                throw GradleException("[kiteConfig] " + missingInfoPlistMessage(file, needPlist))
+            }
+            if (splash) {
+                logger.warn(
+                    "[kiteConfig] The iOS splash was not installed: there is no Xcode project and no Info.plist " +
+                        "at ${displayProjectPath(root, file)}. A project without an iOS app can say skip(ios).",
+                )
+                return false
+            }
             logger.info(
                 "[kiteConfig] No source Info.plist at ${file.path}; the project generates one, so " +
                     "KiteConfig left plist keys alone.",
             )
-            return
+            return true
         }
-        val sanitize = sanitizeSourcePlist.get()
-        val splash = splashEnabled.get()
-        val stringEntries = buildList {
-            if (sanitize && propagateAppName.get()) {
-                add(PlistStringEntry("CFBundleDisplayName", "\$(PRODUCT_NAME)"))
-                add(PlistStringEntry("CFBundleName", "\$(PRODUCT_NAME)"))
-            }
-            if (sanitize && propagateVersion.get() && marketingVersion.isPresent) {
-                add(PlistStringEntry("CFBundleShortVersionString", "\$(MARKETING_VERSION)"))
-            }
-            if (sanitize && propagateVersion.get() && buildNumber.isPresent) {
-                add(PlistStringEntry("CFBundleVersion", "\$(CURRENT_PROJECT_VERSION)"))
-            }
-        }
-        val boolEntries = buildList {
-            if (sanitize && usesNonExemptEncryption.isPresent) {
-                add(PlistBoolEntry("ITSAppUsesNonExemptEncryption", usesNonExemptEncryption.get()))
-            }
-            if (sanitize && proMotion120Hz.isPresent) {
-                add(PlistBoolEntry("CADisableMinimumFrameDurationOnPhone", proMotion120Hz.get()))
-            }
-        }
-        // CFBundleLocalizations is the key that makes iOS offer the languages.
-        // knownRegions in the project file is Xcode's own bookkeeping and never
-        // reaches the built app, so the project file alone delivered nothing for a
-        // Compose app, whose resources are not .lproj directories.
-        val arrayEntries = buildList {
-            val tags = locales.get()
-            if (sanitize && propagateLocaleList.get() && tags.isNotEmpty()) {
-                add(PlistArrayEntry("CFBundleLocalizations", tags))
-            }
-        }
-        if (stringEntries.isEmpty() && boolEntries.isEmpty() && arrayEntries.isEmpty() && !splash) return
         val snapshot = readUtf8SnapshotStrict(file)
         budget.recordSnapshot(snapshot, "Info.plist")
-        val policy = plistConflictPolicy.get()
         val inserted = mutableListOf<String>()
         val overwritten = mutableListOf<String>()
         var text = snapshot.text
 
-        val result = sanitizeInfoPlist(snapshot.text, stringEntries, boolEntries, arrayEntries, policy)
-        result.warnings.forEach { logger.warn("[kiteConfig] $it") }
-        if (result.errors.isNotEmpty()) {
-            throw GradleException("Info.plist migration refused:\n- ${result.errors.joinToString("\n- ")}")
-        }
-        text = result.text ?: text
-        inserted += result.inserted
-        overwritten += result.overwritten
-
-        // Chained on the sanitized text so both edits land in one planned change;
-        // Info.plist may appear only once in a rewrite plan.
-        if (splash) {
-            val splashResult = mergeIosSplashLaunchScreen(text, conflictPolicy = policy)
-            splashResult.warnings.forEach { logger.warn("[kiteConfig] $it") }
-            if (splashResult.errors.isNotEmpty()) {
-                throw GradleException(
-                    "Info.plist splash migration refused:\n- ${splashResult.errors.joinToString("\n- ")}",
-                )
+        // Chained on one text, because Info.plist may appear only once in a rewrite plan.
+        fun edit(label: String, change: (String) -> PlistSanitizeResult) {
+            val result = change(text)
+            result.warnings.forEach { logger.warn("[kiteConfig] $it") }
+            if (result.errors.isNotEmpty()) {
+                throw GradleException("$label refused:\n- ${result.errors.joinToString("\n- ")}")
             }
-            text = splashResult.text ?: text
-            inserted += splashResult.inserted
-            overwritten += splashResult.overwritten
+            text = result.text ?: text
+            inserted += result.inserted
+            overwritten += result.overwritten
         }
+        edit("Info.plist migration", facts::applyTo)
+        if (splash) edit("Info.plist splash migration", ::mergeIosSplashLaunchScreen)
+        if (removeSplash) edit("Info.plist splash removal", ::removeIosSplashLaunchScreen)
 
-        if (text == snapshot.text) return
+        if (text == snapshot.text) return true
         budget.recordOutput(text, "Info.plist")
         planTextChange(root, file, text, "Info.plist", snapshot)?.let {
             plan += it
             summary += "Info.plist inserted=${inserted.joinToString().ifEmpty { "none" }} " +
-                "replaced=${overwritten.joinToString().ifEmpty { "none" }}"
+                "replaced=${overwritten.joinToString().ifEmpty { "none" }}" +
+                (if (removeSplash) " splash=removed" else "")
         }
+        return true
     }
+
+    private fun plistFacts() = IosPlistFacts(
+        appName = propagateAppName.get(),
+        marketingVersion = propagateVersion.get() && marketingVersion.isPresent,
+        buildNumber = propagateVersion.get() && buildNumber.isPresent,
+        locales = if (propagateLocaleList.get()) locales.get() else emptyList(),
+        usesNonExemptEncryption = usesNonExemptEncryption.orNull,
+        proMotion120Hz = proMotion120Hz.orNull,
+    )
 
     private fun planPbxproj(
         root: java.io.File,
@@ -484,6 +490,11 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         }.toSet()
         val snapshot = readUtf8SnapshotStrict(file)
         budget.recordSnapshot(snapshot, "iOS pbxproj")
+        // The icon installer runs after this task and asks the same. Asking here too keeps a
+        // project that cannot use the icon free of half an update.
+        if (propagateLogo.get()) {
+            iosDeploymentTargetFrom(snapshot.text, requestedTargets)?.let(::validateUniversalAppIconDeploymentTarget)
+        }
         val appIconName = if (propagateLogo.get()) {
             runCatching { iosAppIconCatalogName(appiconsetDir.asFile.get().name) }.getOrElse { failure ->
                 throw GradleException(diagnosticExceptionSummary(failure), failure)
@@ -520,9 +531,8 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         budget.recordOutput(result.text, "iOS pbxproj")
         planTextChange(root, file, result.text, "iOS pbxproj", snapshot)?.let {
             plan += it
-            val reformatted = if (result.reformattedSettings.isEmpty()) "" else " reformatted=${result.reformattedSettings.joinToString()}"
             summary += "pbxproj targets=${result.selectedTargets.joinToString().ifEmpty { "project metadata only" }} " +
-                "changed=${result.changedSettings.joinToString().ifEmpty { "none" }}$reformatted" +
+                "changed=${result.changedSettings.joinToString().ifEmpty { "none" }}" +
                 (if (overrides.isEmpty()) "" else " debug=${overrides.keys.joinToString()}")
         }
     }
@@ -552,6 +562,10 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         }
         if (oldName == newName) return
 
+        val leftovers = mutableListOf<String>()
+        fun note(relativePath: String, references: List<ModuleReference>) =
+            references.mapTo(leftovers) { "$relativePath:${it.line}: ${it.text}" }
+
         var podChanged = false
         val configuredPodfile = podfile.asFile.orNull
         if (configuredPodfile != null && configuredPodfile.exists()) {
@@ -562,7 +576,9 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
             }
             val snapshot = readUtf8SnapshotStrict(file)
             budget.recordSnapshot(snapshot, "iOS Podfile")
-            val podPlan = planPodfileRewrite(snapshot.text, oldName, newName)
+            val podPath = displayProjectPath(iosRoot, file)
+            val podPlan = scanned(podPath) { planPodfileRewrite(snapshot.text, oldName, newName) }
+            note(podPath, podPlan.leftovers)
             if (podPlan.matchingCount > 1) {
                 throw GradleException(
                     "Podfile contains ${podPlan.matchingCount} exact local-pod declarations for '$oldName'; " +
@@ -580,10 +596,20 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         var swiftChanged = 0
         swiftFiles.forEach { path ->
             val file = requireContainedPath(iosRoot, path.toFile())
-            val snapshot = readUtf8SnapshotStrict(file)
-            val relativePath = iosRoot.toPath().relativize(path).toString()
+            val relativePath = displayProjectPath(iosRoot, file)
+            val snapshot = try {
+                readUtf8SnapshotStrict(file)
+            } catch (failure: Exception) {
+                // An encoding that cannot be edited is no problem in a file that needs no edit.
+                if (file.length() <= MAX_IOS_TEXT_REWRITE_BATCH_BYTES && oldName !in file.readText(StandardCharsets.ISO_8859_1)) {
+                    return@forEach
+                }
+                throw GradleException("Cannot rename the shared module in $relativePath: ${failure.message}", failure)
+            }
             budget.recordSnapshot(snapshot, "Swift source $relativePath")
-            val updated = rewriteSwiftImport(snapshot.text, oldName, newName)
+            val result = scanned(relativePath) { planSwiftRewrite(snapshot.text, oldName, newName) }
+            note(relativePath, result.leftovers)
+            val updated = result.text
             budget.recordOutput(updated, "Swift source $relativePath")
             planTextChange(
                 iosRoot,
@@ -601,6 +627,26 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         } else {
             logger.info("[kiteConfig] Explicit shared-module migration '$oldName' -> '$newName' found no exact references.")
         }
+        if (leftovers.isNotEmpty()) {
+            val shown = leftovers.take(MAX_REPORTED_LEFTOVERS)
+            val more = (leftovers.size - shown.size).takeIf { it > 0 }?.let { "\n- and $it more" }.orEmpty()
+            logger.warn(
+                "[kiteConfig] renameSharedModule changes only plain imports and plain local pods. " +
+                    "These lines still name '$oldName', so change them by hand:\n- " +
+                    shown.joinToString("\n- ") + more,
+            )
+        }
+    }
+
+    /** Adds the file to an error of a source scanner, which knows only the line. */
+    private fun <T> scanned(relativePath: String, scan: () -> T): T = try {
+        scan()
+    } catch (failure: IllegalArgumentException) {
+        throw GradleException(
+            "Cannot rename the shared module in $relativePath, ${failure.message}. No files were changed. " +
+                "Rename the module by hand and remove ios { renameSharedModule(...) }, or correct this line.",
+            failure,
+        )
     }
 
     /** Everything the splash installer will write, rendered and checked but not yet on disk. */
@@ -689,5 +735,26 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         readBoundedLogoPng(file, label)
     } catch (failure: IllegalArgumentException) {
         throw GradleException("[kiteConfig] ${failure.message}", failure)
+    }
+}
+
+/**
+ * Puts back files that a stopped run of an older version moved away.
+ *
+ * Runs before a task looks at its files. Otherwise a parked project file reads as a project without one.
+ */
+internal fun DefaultTask.recoverStoppedRewrites(
+    root: java.io.File,
+    files: List<java.io.File?>,
+    dryRun: Boolean,
+) {
+    files.filterNotNull().forEach { file ->
+        try {
+            recoverStoppedRewrite(root, file, dryRun, logger.asKiteLog())
+        } catch (_: IllegalArgumentException) {
+            // An unsafe path. The planner that reads the file reports it with the DSL name.
+        } catch (conflict: IllegalStateException) {
+            throw GradleException("[kiteConfig] ${conflict.message}", conflict)
+        }
     }
 }

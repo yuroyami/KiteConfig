@@ -23,7 +23,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
     steps:
       - name: Check out the tagged revision
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
 
@@ -36,7 +36,7 @@ jobs:
         run: .github/scripts/require-green-ci.sh "$GITHUB_SHA"
 
       - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+        uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Derive and validate release version
         id: release
@@ -53,34 +53,37 @@ jobs:
       # JDK 21 runs agpCompatibilityTest, because its old Gradle versions cannot run on JDK 25.
       # The last version in the list becomes JAVA_HOME, so JDK 25 runs Gradle.
       - name: Set up JDK 21 and JDK 25
-        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           distribution: temurin
           java-version: |
             21
             25
 
+      # A release compiles everything in its own run and reuses no build output.
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          cache-disabled: true
 
       - name: Build and verify the release candidate
         shell: bash
         run: |
-          ./gradlew clean --no-configuration-cache --stacktrace
+          ./gradlew clean --no-build-cache --no-configuration-cache --stacktrace
           ./gradlew agpCompatibilityTest \
             -PkiteConfig.version="$KITE_CONFIG_VERSION" \
             -PkiteConfig.releaseTag="$GITHUB_REF_NAME" \
-            --no-configuration-cache --no-daemon --stacktrace
+            --no-build-cache --no-configuration-cache --no-daemon --stacktrace
           ./gradlew build validatePlugins verifyReleaseMetadata cyclonedxBom \
             -PkiteConfig.version="$KITE_CONFIG_VERSION" \
             -PkiteConfig.releaseTag="$GITHUB_REF_NAME" \
-            --configuration-cache --configuration-cache-problems=fail --stacktrace
+            --no-build-cache --configuration-cache --configuration-cache-problems=fail --stacktrace
           mkdir -p build/reports
           set -o pipefail
           ./gradlew build validatePlugins verifyReleaseMetadata cyclonedxBom \
             -PkiteConfig.version="$KITE_CONFIG_VERSION" \
             -PkiteConfig.releaseTag="$GITHUB_REF_NAME" \
-            --configuration-cache --configuration-cache-problems=fail --stacktrace \
+            --no-build-cache --configuration-cache --configuration-cache-problems=fail --stacktrace \
             | tee build/reports/release-configuration-cache-reuse.log
           grep -F 'Configuration cache entry reused.' build/reports/release-configuration-cache-reuse.log
           test -z "$(git status --porcelain --untracked-files=all)"
@@ -93,7 +96,9 @@ jobs:
       - name: Upload immutable release candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: release-candidate-${{ env.KITE_CONFIG_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: release-candidate-${{ env.KITE_CONFIG_VERSION }}-${{ github.run_id }}
+          # A re-run of all jobs replaces the candidate. A re-run of the publish job alone finds it.
+          overwrite: true
           path: |
             build/unsigned-release-candidate/
             build/unsigned-publication-checksums.sha256
@@ -116,12 +121,12 @@ jobs:
       KITE_CONFIG_VERSION: ${{ needs.stage.outputs.version }}
     steps:
       - name: Check out the tagged revision
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
 
       - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+        uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Verify the protected revision
         shell: bash
@@ -130,18 +135,21 @@ jobs:
           git tag --points-at HEAD | grep -Fx -- "$GITHUB_REF_NAME" >/dev/null
 
       - name: Set up JDK 25
-        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           distribution: temurin
           java-version: '25'
 
+      # A release compiles everything in its own run and reuses no build output.
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+        with:
+          cache-disabled: true
 
       - name: Download immutable release candidate
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: release-candidate-${{ env.KITE_CONFIG_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: release-candidate-${{ env.KITE_CONFIG_VERSION }}-${{ github.run_id }}
           # upload-artifact stores these paths relative to their common
           # `build/` ancestor; restore that root exactly for Gradle and checks.
           path: build
@@ -156,7 +164,7 @@ jobs:
           ./gradlew verifyReleaseSigning publishAllPublicationsToReleaseStagingRepository \
             -PkiteConfig.version="$KITE_CONFIG_VERSION" \
             -PkiteConfig.releaseTag="$GITHUB_REF_NAME" \
-            --no-configuration-cache --no-daemon --stacktrace
+            --no-build-cache --no-configuration-cache --no-daemon --stacktrace
           (cd build/staging-repository && \
             find . -type f \( -name '*.jar' -o -name '*.pom' -o -name '*.module' \) -print0 \
               | sort -z \
@@ -171,15 +179,17 @@ jobs:
           find build/staging-repository build/reports/cyclonedx -type f -print0 \
             | sort -z \
             | xargs -0 shasum -a 256 > build/artifact-checksums.sha256
+          .github/scripts/stage-release-files.sh "$KITE_CONFIG_VERSION" build/release-files
 
       - name: Attest the exact signed release set
-        uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
         with:
           subject-path: |
             build/staging-repository/**
             build/artifact-checksums.sha256
             build/reports/cyclonedx/bom.json
             build/reports/cyclonedx/bom.xml
+            build/release-files/**
 
       # The steps below can run again after a failure. Each one skips when its result
       # exists. GitHub Packages comes first because a version there can be deleted.
@@ -195,13 +205,16 @@ jobs:
         shell: bash
         run: |
           POM="io/github/yuroyami/kiteconfig/$KITE_CONFIG_VERSION/kiteconfig-$KITE_CONFIG_VERSION.pom"
-          if .github/scripts/is-published.sh "https://maven.pkg.github.com/$GITHUB_REPOSITORY/$POM"; then
-            exit 0
+          published=0
+          .github/scripts/is-published.sh "https://maven.pkg.github.com/$GITHUB_REPOSITORY/$POM" || published=$?
+          # 0 means published, 1 means not published. Any other code is an error.
+          if [ "$published" -ne 1 ]; then
+            exit "$published"
           fi
           ./gradlew publishAllPublicationsToGitHubPackagesRepository \
             -PkiteConfig.version="$KITE_CONFIG_VERSION" \
             -PkiteConfig.releaseTag="$GITHUB_REF_NAME" \
-            --no-configuration-cache --no-daemon \
+            --no-build-cache --no-configuration-cache --no-daemon \
             --stacktrace
 
       - name: Publish to Gradle Plugin Portal
@@ -214,13 +227,16 @@ jobs:
         shell: bash
         run: |
           POM="io/github/yuroyami/kiteconfig/$KITE_CONFIG_VERSION/kiteconfig-$KITE_CONFIG_VERSION.pom"
-          if .github/scripts/is-published.sh "https://plugins.gradle.org/m2/$POM"; then
-            exit 0
+          published=0
+          .github/scripts/is-published.sh "https://plugins.gradle.org/m2/$POM" || published=$?
+          # 0 means published, 1 means not published. Any other code is an error.
+          if [ "$published" -ne 1 ]; then
+            exit "$published"
           fi
           ./gradlew publishPlugins \
             -PkiteConfig.version="$KITE_CONFIG_VERSION" \
             -PkiteConfig.releaseTag="$GITHUB_REF_NAME" \
-            --no-configuration-cache --no-daemon \
+            --no-build-cache --no-configuration-cache --no-daemon \
             --stacktrace
 
       - name: Upload staged artifacts
@@ -241,15 +257,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          .github/scripts/stage-install-script.sh build/install-script
           .github/scripts/publish-github-release.sh "$GITHUB_REF_NAME" "KiteConfig $KITE_CONFIG_VERSION" \
-            build/install-script/install-kiteconfig.sh \
-            build/install-script/install-kiteconfig.sh.sha256 \
-            build/libs/*.jar \
-            build/libs/*.asc \
-            build/artifact-checksums.sha256 \
-            build/reports/cyclonedx/bom.json \
-            build/reports/cyclonedx/bom.xml
+            build/release-files/*
 
   # The plugin module for the Kotlin Toolchain ships in the tag archive and gets its jar
   # from the Plugin Portal. This job installs the new release the way a user does and runs
@@ -264,7 +273,7 @@ jobs:
       KOTLIN_CLI_NO_WELCOME_BANNER: '1'
     steps:
       - name: Check out the tagged revision
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Install the released plugin module and test it
         shell: bash

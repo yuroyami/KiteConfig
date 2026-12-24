@@ -4,7 +4,7 @@ import io.github.yuroyami.kiteconfig.core.ANDROID_DENSITIES
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.diagnosticSafeText
 import io.github.yuroyami.kiteconfig.core.encodePng
-import io.github.yuroyami.kiteconfig.core.padToSafeZone
+import io.github.yuroyami.kiteconfig.core.padToSafeCircle
 import io.github.yuroyami.kiteconfig.core.readBoundedLogoPng
 import io.github.yuroyami.kiteconfig.core.validateLogoBackgroundColorHex
 import org.gradle.api.DefaultTask
@@ -28,7 +28,7 @@ import java.nio.charset.StandardCharsets
 /** Android 12 draws the splash icon on a 288dp canvas and masks it to a circle. */
 private const val SPLASH_CANVAS_DP = 288
 
-/** Visible circle when the icon has no icon background. The art is padded to fit inside it. */
+/** Visible circle when the icon has no icon background. No visible part of the art reaches outside it. */
 private const val SPLASH_SAFE_CIRCLE_DP = 192
 
 /** The generated style. The manifest overlay points `android:theme` at it. */
@@ -148,7 +148,7 @@ internal abstract class GenerateAndroidSplashTask : DefaultTask() {
         ANDROID_DENSITIES.forEach { (density, scale) ->
             val canvas = (SPLASH_CANVAS_DP * scale).toInt()
             into["drawable-$qualifierPrefix$density/$SPLASH_ICON_NAME.png"] =
-                encodePng(padToSafeZone(art, canvas, ratio), "Android splash icon")
+                encodePng(padToSafeCircle(art, canvas, ratio), "Android splash icon")
         }
     }
 
@@ -198,12 +198,12 @@ internal abstract class GenerateAndroidSplashTask : DefaultTask() {
         if (name.isEmpty()) {
             throw GradleException(
                 "[kiteConfig] The Android splash needs the theme it inherits. Set " +
-                    "splash { android { theme = \"AppTheme\" } } to the theme your manifest already names.",
+                    "android { splash { theme = \"AppTheme\" } } to the theme your manifest already names.",
             )
         }
         if (!ANDROID_STYLE_PARENT.matches(name)) {
             throw GradleException(
-                "[kiteConfig] splash { android { theme } } \"${diagnosticSafeText(name, 120)}\" is not a style " +
+                "[kiteConfig] android { splash { theme } } \"${diagnosticSafeText(name, 120)}\" is not a style " +
                     "name. Write it the way your manifest spells it, for example \"AppTheme\" or \"Theme.MyApp\".",
             )
         }

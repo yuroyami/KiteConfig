@@ -4,8 +4,19 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class SharedModuleRewriteTest {
+
+    private fun rewritePodfileContent(text: String, oldName: String, newName: String) =
+        planPodfileRewrite(text, oldName, newName).text
+
+    private fun matchingPodDeclarationCount(text: String, name: String) =
+        planPodfileRewrite(text, name, name).matchingCount
+
+    private fun rewriteSwiftImport(text: String, oldName: String, newName: String) =
+        planSwiftRewrite(text, oldName, newName).text
 
     @Test
     fun `rewrites an exact whole-module import`() {
@@ -210,4 +221,96 @@ class SharedModuleRewriteTest {
         }
     }
 
+    @Test
+    fun `every Swift form that still names the old module is reported`() {
+        val source = """
+            import ComposeApp
+            @preconcurrency import ComposeApp
+            #if canImport(ComposeApp)
+            let a = ComposeApp.Foo()
+            import class ComposeApp.Bar
+            // ComposeApp.Foo() in a comment
+            let text = "ComposeApp.Foo and \(ComposeApp.Name)"
+            let other = Demo.ComposeApp.Foo()
+        """.trimIndent()
+
+        val result = planSwiftRewrite(source, "ComposeApp", "Shared")
+
+        assertTrue(result.text.startsWith("import Shared\n@preconcurrency import ComposeApp\n"), result.text)
+        assertEquals(listOf(2, 3, 4, 5, 7), result.leftovers.map { it.line })
+        assertEquals("@preconcurrency import ComposeApp", result.leftovers.first().text)
+    }
+
+    @Test
+    fun `a variable with the name of the module is no leftover`() {
+        val source = "import shared\nlet shared = URLSession.shared\nshared.resume()\n"
+        assertEquals(emptyList<ModuleReference>(), planSwiftRewrite(source, "shared", "Core").leftovers)
+    }
+
+    @Test
+    fun `every pod that still names the old module is reported`() {
+        val source = """
+            target 'ComposeApp' do
+              pod 'ComposeApp', :path => '../ComposeApp', :configurations => ['Debug']
+              pod('ComposeApp', :path => '../ComposeApp')
+              pod 'composeApp', :path => '../composeApp'
+              pod 'ComposeApp',
+                :path => '../ComposeApp'
+              pod 'Other', :path => '../ComposeApp/'
+              # pod 'ComposeApp', :path => '../ComposeApp'
+              pod 'Firebase'
+            end
+        """.trimIndent()
+
+        val result = planPodfileRewrite(source, "ComposeApp", "Shared")
+
+        assertEquals(source, result.text)
+        assertEquals(listOf(2, 3, 4, 5, 7), result.leftovers.map { it.line })
+    }
+
+    @Test
+    fun `a rename that only changes the letter case leaves no pod behind`() {
+        val result = planPodfileRewrite("pod 'composeApp', :path => '../composeApp'", "composeApp", "ComposeApp")
+        assertEquals("pod 'ComposeApp', :path => '../ComposeApp'", result.text)
+        assertTrue(result.leftovers.isEmpty(), result.leftovers.toString())
+    }
+
+    /** Valid Swift with a quote or a comment sign where a simple scanner loses its place. */
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            """let quoted = /"/""",
+            """let path = "x \(p + "/*.png") y"""",
+            """let text = "a \(x == "\"" ? 1 : 2) c"""",
+            """let text = "a \(x /* " */) c"""",
+            """let url = /https?:\/\/[^"]*/""",
+            """let found = text.contains(/"/)""",
+            """let nested = "a \(f(("b"), "c \(d)")) e"""",
+            """let half = (a + b) / 2 + c / 2; let q = "/"""",
+            """let half = count / 2 // "half" """,
+            """let raw = #"a \(b) \#("c") d"#""",
+        ],
+    )
+    fun `valid Swift around the import is accepted`(line: String) {
+        assertEquals("$line\nimport core\n$line\n", rewriteSwiftImport("$line\nimport shared\n$line\n", "shared", "core"))
+    }
+
+    @Test
+    fun `a file that does not name the module is not scanned`() {
+        val broken = "let value = \"never closed\n"
+        assertEquals(broken, rewriteSwiftImport(broken, "shared", "core"))
+        assertEquals("value = <<~RUBY\n", rewritePodfileContent("value = <<~RUBY\n", "shared", "core"))
+    }
+
+    @Test
+    fun `a scan that gives up names the line`() {
+        val swift = assertThrows(IllegalArgumentException::class.java) {
+            rewriteSwiftImport("import shared\n\nlet value = \"never closed\n", "shared", "core")
+        }
+        assertTrue(swift.message.orEmpty().startsWith("line 3: "), swift.message)
+        val ruby = assertThrows(IllegalArgumentException::class.java) {
+            rewritePodfileContent("pod 'shared'\nvalue = <<~RUBY\ntext\n", "shared", "core")
+        }
+        assertTrue(ruby.message.orEmpty().startsWith("line 2: "), ruby.message)
+    }
 }

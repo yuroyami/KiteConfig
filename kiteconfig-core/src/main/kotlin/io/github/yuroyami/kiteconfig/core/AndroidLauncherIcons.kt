@@ -13,6 +13,10 @@ public val ANDROID_DENSITIES: List<Pair<String, Double>> = listOf(
     "xxxhdpi" to 4.0,
 )
 
+/** Side of the largest Android launcher PNG: the adaptive canvas at the highest density. */
+@InternalKiteCoreApi
+public const val LARGEST_ANDROID_ICON: Int = 432
+
 /**
  * Every file of one Android launcher icon set, keyed by path under `res/`.
  *
@@ -27,16 +31,18 @@ public fun renderAndroidLauncherIcons(
     emitMonochrome: Boolean,
 ): LinkedHashMap<String, ByteArray> {
     val rendered = linkedMapOf<String, ByteArray>()
+    val mark = halvedForTargets(foreground, LARGEST_ANDROID_ICON)
+    val plate = halvedForTargets(background, LARGEST_ANDROID_ICON)
     ANDROID_DENSITIES.forEach { (qualifier, scale) ->
         val adaptiveSize = (108 * scale).toInt()
         val legacySize = (48 * scale).toInt()
 
         rendered["mipmap-$qualifier/ic_launcher_foreground.png"] =
-            encodePng(padToSafeZone(foreground, adaptiveSize, safeZoneRatio), "Android logo")
+            encodePng(padToSafeZone(mark, adaptiveSize, safeZoneRatio), "Android logo")
         rendered["mipmap-$qualifier/ic_launcher_background.png"] =
-            encodePng(coverCanvas(background, adaptiveSize), "Android logo")
+            encodePng(coverCanvas(plate, adaptiveSize), "Android logo")
 
-        val legacySquare = legacyComposite(foreground, background, legacySize)
+        val legacySquare = legacyComposite(mark, plate, legacySize)
         rendered["mipmap-$qualifier/ic_launcher.png"] = encodePng(legacySquare, "Android logo")
         rendered["mipmap-$qualifier/ic_launcher_round.png"] = encodePng(applyCircleMask(legacySquare), "Android logo")
     }

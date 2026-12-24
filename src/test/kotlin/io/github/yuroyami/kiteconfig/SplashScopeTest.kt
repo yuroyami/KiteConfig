@@ -129,19 +129,19 @@ class SplashScopeTest {
     }
 
     @Test
-    fun `the dark variant turns itself on and a platform can drop it`() {
+    fun `a dark value counts once it is set and a platform can drop it`() {
         val e = ext()
         e.splash {
             enabled.set(true)
             dark { backgroundColor.set("#000000") }
         }
 
-        assertTrue(e.splashDarkEnabledFor(KitePlatform.ANDROID).get())
         assertEquals("#000000", e.effectiveSplashDarkColorFor(KitePlatform.ANDROID).get())
+        assertEquals("#000000", e.effectiveSplashDarkColorFor(KitePlatform.IOS).get())
 
         e.ios.splash { dark { enabled.set(false) } }
-        assertFalse(e.splashDarkEnabledFor(KitePlatform.IOS).get())
-        assertTrue(e.splashDarkEnabledFor(KitePlatform.ANDROID).get())
+        assertFalse(e.effectiveSplashDarkColorFor(KitePlatform.IOS).isPresent)
+        assertEquals("#000000", e.effectiveSplashDarkColorFor(KitePlatform.ANDROID).get())
     }
 
     @Test

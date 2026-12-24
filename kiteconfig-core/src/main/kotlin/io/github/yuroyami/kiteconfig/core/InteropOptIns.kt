@@ -2,7 +2,7 @@ package io.github.yuroyami.kiteconfig.core
 
 /**
  * Opt-in compiler markers propagated to every Kotlin/Native compilation when
- * `kiteConfig { propagateInteropOptIns = true }` (explicit opt-in; default false).
+ * `kiteConfig { optIns { } }` is on (explicit opt-in; default off).
  *
  * These are the markers a KMP project otherwise sprinkles `@OptIn(...)` for at
  * every Obj-C / cinterop call site (`ExperimentalForeignApi` on cinterop,

@@ -2,10 +2,15 @@ package io.github.yuroyami.kiteconfig;
 
 import com.android.build.api.dsl.ApplicationBuildType;
 import com.android.build.api.dsl.ApplicationDefaultConfig;
+import com.android.build.api.dsl.ApplicationExtension;
+import com.android.build.api.dsl.CommonExtension;
+import com.android.build.api.dsl.CompileOptions;
 import com.android.build.api.dsl.LibraryDefaultConfig;
+import com.android.build.api.dsl.LibraryExtension;
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension;
 import com.android.build.api.variant.LibraryAndroidComponentsExtension;
 import io.github.yuroyami.kiteconfig.core.LocaleTagsKt;
+import kotlin.Triple;
 import org.gradle.api.JavaVersion;
 import org.gradle.api.Project;
 
@@ -31,6 +36,7 @@ final class Agp8ClassicAndroidWiring {
             .findByType(ApplicationAndroidComponentsExtension.class);
         if (components == null) return;
 
+        String defaultNdk = defaultNdk(project.getExtensions().findByType(ApplicationExtension.class));
         components.finalizeDsl(android -> {
             Agp8AndroidInputs in = inputs.get();
             ApplicationDefaultConfig dc = android.getDefaultConfig();
@@ -50,6 +56,9 @@ final class Agp8ClassicAndroidWiring {
                 }
             }
             if (in.applyAppName && in.appName != null) {
+                observeDrift(
+                    replaced, "manifestPlaceholders.appName", dc.getManifestPlaceholders().get("appName"), in.appName
+                );
                 dc.getManifestPlaceholders().put("appName", in.appName);
             }
             // Every debug value names build types, so a wrong name fails here even
@@ -73,6 +82,12 @@ final class Agp8ClassicAndroidWiring {
                         buildType.setApplicationIdSuffix(in.debugApplicationIdSuffix);
                     }
                     if (in.debugAppName != null) {
+                        observeDrift(
+                            replaced,
+                            "buildTypes." + name + ".manifestPlaceholders.appName",
+                            buildType.getManifestPlaceholders().get("appName"),
+                            in.debugAppName
+                        );
                         buildType.getManifestPlaceholders().put("appName", in.debugAppName);
                     }
                 }
@@ -97,11 +112,17 @@ final class Agp8ClassicAndroidWiring {
                 dc.getResourceConfigurations().addAll(in.localeFilters);
             }
             if (in.applySdkLevels) {
-                if (in.compileSdk != null) {
+                // Setting the level again would drop the minor level that a module can have.
+                if (in.compileSdk != null && !in.compileSdk.equals(android.getCompileSdk())) {
                     observeDrift(replaced, "compileSdk", android.getCompileSdk(), in.compileSdk);
                     android.setCompileSdk(in.compileSdk);
                 }
-                if (in.ndk != null) android.setNdkVersion(in.ndk);
+                if (in.ndk != null) {
+                    if (!android.getNdkVersion().equals(defaultNdk)) {
+                        observeDrift(replaced, "ndkVersion", android.getNdkVersion(), in.ndk);
+                    }
+                    android.setNdkVersion(in.ndk);
+                }
                 if (in.minSdk != null) {
                     observeDrift(replaced, "minSdk", dc.getMinSdk(), in.minSdk);
                     dc.setMinSdk(in.minSdk);
@@ -113,6 +134,20 @@ final class Agp8ClassicAndroidWiring {
             }
             applyJavaVersion(android.getCompileOptions(), in.javaVersion);
             reportDrift(project, replaced);
+            java.util.List<Triple<String, Object, Object>> flavors = new java.util.ArrayList<>();
+            android.getProductFlavors().forEach(flavor -> {
+                String name = flavor.getName();
+                if (in.applyApplicationId && in.applicationId != null) {
+                    flavors.add(new Triple<>(name + ".applicationId", flavor.getApplicationId(), in.applicationId));
+                }
+                if (in.applyVersion && in.versionName != null) {
+                    flavors.add(new Triple<>(name + ".versionName", flavor.getVersionName(), in.versionName));
+                }
+                if (in.applyVersion && in.versionCode != null) {
+                    flavors.add(new Triple<>(name + ".versionCode", flavor.getVersionCode(), in.versionCode));
+                }
+            });
+            WiringResilienceKt.reportFlavorValues(project, flavors);
         });
 
         // An exact debug identifier is a variant property: the DSL only knows suffixes.
@@ -129,16 +164,23 @@ final class Agp8ClassicAndroidWiring {
             .findByType(LibraryAndroidComponentsExtension.class);
         if (components == null) return;
 
+        String defaultNdk = defaultNdk(project.getExtensions().findByType(LibraryExtension.class));
         components.finalizeDsl(android -> {
             Agp8AndroidInputs in = inputs.get();
             LibraryDefaultConfig dc = android.getDefaultConfig();
             java.util.List<String> replaced = new java.util.ArrayList<>();
             if (in.applySdkLevels) {
-                if (in.compileSdk != null) {
+                // Setting the level again would drop the minor level that a module can have.
+                if (in.compileSdk != null && !in.compileSdk.equals(android.getCompileSdk())) {
                     observeDrift(replaced, "compileSdk", android.getCompileSdk(), in.compileSdk);
                     android.setCompileSdk(in.compileSdk);
                 }
-                if (in.ndk != null) android.setNdkVersion(in.ndk);
+                if (in.ndk != null) {
+                    if (!android.getNdkVersion().equals(defaultNdk)) {
+                        observeDrift(replaced, "ndkVersion", android.getNdkVersion(), in.ndk);
+                    }
+                    android.setNdkVersion(in.ndk);
+                }
                 if (in.minSdk != null) {
                     observeDrift(replaced, "minSdk", dc.getMinSdk(), in.minSdk);
                     dc.setMinSdk(in.minSdk);
@@ -172,13 +214,19 @@ final class Agp8ClassicAndroidWiring {
         );
     }
 
+    /** The Android plugin sets an NDK version of its own, which is no declaration. */
+    private static String defaultNdk(CommonExtension<?, ?, ?, ?, ?, ?> android) {
+        return android == null ? null : android.getNdkVersion();
+    }
+
+    /** These levels cannot be read here, so a replaced one is not reported. */
     private static void applyJavaVersion(
-        com.android.build.api.dsl.CompileOptions compileOptions,
+        CompileOptions options,
         Integer javaVersion
     ) {
         if (javaVersion == null) return;
         JavaVersion resolved = JavaVersion.toVersion(javaVersion);
-        compileOptions.setSourceCompatibility(resolved);
-        compileOptions.setTargetCompatibility(resolved);
+        options.setSourceCompatibility(resolved);
+        options.setTargetCompatibility(resolved);
     }
 }

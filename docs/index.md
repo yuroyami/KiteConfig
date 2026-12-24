@@ -97,8 +97,8 @@ Every source change goes through the same rails: containment, ownership
 receipts, checksums, a recovery copy on first contact, staged writes, and
 rollback. Nothing is written until everything has been rendered and checked.
 
-Run `./gradlew kitePlan` first. It lists exactly what would change, with paths,
-and writes nothing. `dryRun = true` does the same for the tasks themselves.
+Run `./gradlew kitePlan` first. It lists the paths an apply may touch and the
+changes it would still make, and writes nothing. `dryRun = true` does the same for the tasks themselves.
 
 ## Where things live
 
@@ -143,9 +143,9 @@ android {
 
 | Group | Values |
 | --- | --- |
-| Version | `version`, `versionCode`, `iosBuildNumber`, `iosMarketingVersion`, `desktopBuildNumber` |
+| Version | `version`, `versionFor(platform)`, `versionCode`, `iosBuildNumber`, `iosMarketingVersion`, `desktopBuildNumber` |
 | Identity | `appName`, `appNameFor(platform)`, `appId`, `appIdFor(platform)`, `androidApplicationId`, `iosBundleId`, `desktopBundleId` |
-| Build | `canonicalLocales`, `jvmTarget`, `jvmToolchain`, `resolvedSharedProjectPath`, `minSdk`, `targetSdk`, `compileSdk`, `ndk` |
+| Build | `canonicalLocales`, `localesFor(platform)`, `jvmTarget`, `jvmTargetFor(platform)`, `jvmToolchain`, `jvmToolchainFor(platform)`, `resolvedSharedProjectPath`, `minSdk`, `targetSdk`, `compileSdk`, `ndk` |
 
 Every one is a lazy `Provider`, so wiring one into another task's property costs
 nothing at configuration time:

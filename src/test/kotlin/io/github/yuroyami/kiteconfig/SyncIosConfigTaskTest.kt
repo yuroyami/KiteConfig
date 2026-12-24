@@ -4,8 +4,6 @@ import io.github.yuroyami.kiteconfig.core.IOS_LAUNCH_SCREEN_KEY
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_COLORSET
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_IMAGESET
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_IMAGE_FILE
-import io.github.yuroyami.kiteconfig.core.PlannedTextChange
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.Utf8FileSnapshot
 import org.gradle.api.GradleException
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -84,9 +82,6 @@ class SyncIosConfigTaskTest {
         val exactBudget = IosTextRewriteBudget(maximumBytes = 10)
         exactBudget.recordSnapshot(snapshot, "Swift source")
         exactBudget.recordOutput("1234", "Swift source")
-        exactBudget.verifyBeforeCommit(
-            listOf(PlannedTextChange(file, original, "123456", "1234", "Swift source")),
-        )
 
         val overflowingBudget = IosTextRewriteBudget(maximumBytes = 10)
         overflowingBudget.recordSnapshot(snapshot, "Swift source")
@@ -165,7 +160,6 @@ class SyncIosConfigTaskTest {
         task.propagateSharedModule.set(false)
         task.propagateLogo.set(false)
         task.sanitizeSourcePlist.set(true)
-        task.plistConflictPolicy.set(PlistConflictPolicy.FAIL)
         task.dryRun.set(false)
         task.backup.set(true)
         task.splashEnabled.set(true)

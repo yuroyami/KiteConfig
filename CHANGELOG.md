@@ -6,11 +6,248 @@ Gradle Plugin Portal releases.
 
 ## Unreleased
 
+### Added
+
+- `versionFor`, `localesFor`, `jvmTargetFor` and `jvmToolchainFor` read back the
+  value of one platform.
+- `android { compileSdkMinor }` sets a minor SDK level on AGP 9.
+- `version { scheme }`, `ios { xcodeTargets }`, `ios { previousSharedModuleName }`
+  and `ios { newSharedModuleName }` can be set as properties.
+- A Groovy script can write `sdk(26, 36)` and `foregroundScale 0.75`.
+
 ### Changed
 
 - The Kotlin Toolchain plugin module needs Kotlin Toolchain 0.15.0 or newer.
   Before, the minimum was 0.14.1. The install script stops on an older
   toolchain. Run `./kotlin update` before you install.
+- The iOS rewrite adds a setting that the application target does not state:
+  the name, the bundle id, the marketing version, the build number and the icon
+  catalog. It writes them into the target of the Xcode project, where they win
+  over `Config.xcconfig`. Before, the rewrite stopped with "is missing required"
+  and changed nothing.
+- The bundles inside the iOS app follow it. Extensions, App Clips and watch apps
+  get the same versions, and their bundle ids move with the app id, also for
+  `debug { appId }`. Before, they kept the old values without a warning, and Xcode
+  refused the build. An id with another prefix gives a warning.
+- KiteConfig edits the `Info.plist` that `INFOPLIST_FILE` of the Xcode target names.
+  Before, it looked only at `iosApp/iosApp/Info.plist`. It warns when
+  `ios { infoPlist { path } }` is a file that Xcode does not read.
+- `splash { enabled }`, `infoPlist { proMotion }` and `infoPlist { nonExemptEncryption }`
+  fail when the Xcode project has no source `Info.plist`, and the message says what to
+  do. Before, the assets were installed and nothing showed them. A project without
+  an iOS app gets a warning, and no `iosApp` folder.
+- `renameSharedModule` lists every pod and Swift line that still names the old module,
+  with its file and line. Before, those lines stayed without a sign.
+- The iOS deployment target is checked by the iOS tasks and by `kiteCheck`, no longer
+  by every build.
+- An Xcode project file larger than 16 MB is refused with a clear message. Before, a
+  file up to 64 MB was accepted and could fill the memory of Gradle.
+- `kiteCheck` asks for one new `kiteApply` of the iOS icon, because the receipt now
+  also records `foregroundScale`.
+- `kiteApply` leaves out a platform that the project does not have. Without an
+  Xcode project, an asset catalog or an iOS path that you set, it skips the iOS
+  icons and creates no `iosApp` folder. Without an Android application it skips
+  the Android icons. It prints one line for each. Before, it created the folder
+  or failed.
+- `only()` without a platform stops the build. Before, it selected every
+  platform.
+- A module selector that names a project outside the build fails with a list of
+  the real projects.
+- With configure on demand, `buildConfig` and `web { ioWorker }` need the shared
+  module by name in `modules { shared }`. The build stops with that message.
+  Before, it used an old generated file or none.
+- The warning about replaced module values also names the NDK version, the
+  `appName` placeholder and the `jvmTarget` of the module's `kotlin { }` block. A second warning names product flavor values that win over
+  `kiteConfig { }`.
+- A Kotlin module of AGP 9 with built-in Kotlin gets `android { jvm { target } }`
+  for Kotlin too, even when the module sets its own `jvmTarget`.
+- `android { jvm { } }` no longer changes the JVM targets of a Kotlin
+  Multiplatform module. They use the shared or the desktop level, or their own.
+- A root task that only depends on report tasks, for example `ci` with
+  `dependsOn("kiteCheck")`, is configured as an ordinary build. A name on the
+  command line decides what a report run is.
+- When the logo reaches Android and no manifest of the module names an icon, the
+  build sets `android:icon` and `android:roundIcon` to the installed icons.
+- `KTCNFG094` and `KTCNFG095` are advice about when changes are applied, so they
+  pass now. `KTCNFG095` appears only when the Xcode project exists. An aligned
+  project can pass `kiteCheck --fail-on-warnings`. Before, a project with iOS
+  never could.
+- `KTCNFG080`, `KTCNFG081` and `KTCNFG084` to `KTCNFG087` are skipped when the
+  project has no Compose Desktop application. `KTCNFG085` and `KTCNFG086` read
+  the installer formats: an error when the project builds a format that refuses
+  the value, a pass when it builds none, and a warning when the formats cannot be
+  read. A version over the Windows limits was always a warning before.
+- A Linux package name that jpackage refuses for a `.deb` file stops the build,
+  for a derived name and for `desktop { linuxPackageName }`. Before, `packageDeb`
+  failed at release time.
+- `kiteCheck` reports every broken rule in one run, one `KTCNFG100` finding for
+  each. Before, it stopped at the first one.
+- `KTCNFG050` warns when your own version scheme gives a later version no higher
+  number.
+- The report tasks print color only with `--console=rich` or
+  `-Pkiteconfig.color=true`. The Gradle daemon cannot see a terminal, so the old
+  automatic mode never worked.
+- `KTCNFG001` is skipped when no Android application exists. Before, it warned.
+- Text backups of `project.pbxproj`, `Info.plist`, the `Podfile` and Swift files
+  go to `.kiteconfig/recovery/text`. Before, they were written beside the file,
+  where an Xcode folder could copy them into the app. A `.kiteconfig.bak` file
+  that exists already stays the only backup of its file. The Toolchain plugin
+  does the same.
+- The icon dry run lists what will really change: files to add, replace, remove
+  and take over. It prints no line for an unchanged file, and it fails with the
+  same error as the real run.
+- An unchanged Android logo is no longer decoded, rendered or logged again. An
+  unchanged iOS icon is no longer logged.
+- `kiteApplyAndroid` no longer runs `kiteInternalLegacyIconCleanup`. The logo
+  task takes over the old icons itself. The cleanup task still exists, and it
+  does nothing until the new icons are installed.
+- With `backups = false` the icon installers replace existing icon files without
+  a copy. Before, iOS refused and Android made copies anyway.
+- The guides show one `.gitignore` block for recovery copies, lock files and old
+  backup files.
+- Generated icons have new pixels, so an icon that an older version installed is
+  out of date once. `kiteDoctor` and `kiteCheck` report it with `KTCNFG031`,
+  `KTCNFG022` or `KTCNFG025`. Run `kiteApply` once. The installer replaces the old
+  files, and it still refuses files that you edited.
+- With `roundMac` on, which is the default, the macOS icon has the transparent
+  border of Apple's icon grid: a square of 824 px in a canvas of 1024 px. Before,
+  the icon filled the canvas and looked too big in the Dock. With
+  `roundMac = false` your art still fills the canvas.
+- Android 12 splash art that reaches into the corners is drawn smaller, so the
+  round mask of the system hides none of it. Art that fits keeps its size.
+- `buildConfig { packageName }` and `web { ioWorker { packageName } }` refuse
+  `kotlin` and `kotlin.*`, and every segment made only of underscores. Field and
+  class names made only of underscores are refused too. Before, the generated
+  file did not compile.
+- Kotlin Toolchain plugin: an `appId` that neither Android nor Apple accepts stops the build. Before, the generated object got the bad value.
+- Each release has one checksum list with plain file names. `shasum -a 256 -c artifact-checksums.sha256` works in the folder that holds the downloads.
+
+### Fixed
+
+- `kiteApply`, `kiteApplyIos` and `autoApply` work on projects made by the Kotlin
+  Multiplatform wizard. Before, every such project was refused, because the
+  wizard keeps the name, the id and the versions in `Config.xcconfig`.
+- A setting in the Xcode project that already holds the right value is left as
+  it is written. New values use the spelling of Xcode: `PRODUCT_NAME = Demo` and
+  `"AppIcon-Debug"`. Before, each apply after a save in Xcode changed those lines
+  back. New regions go to the end of `knownRegions`, and the order of the others
+  stays.
+- An iOS apply no longer warns about `INFOPLIST_KEY_CFBundleDisplayName` and
+  `INFOPLIST_KEY_CFBundleName`, which most projects do not need. Messages name the
+  target and the build configuration. Before, they gave an offset in the file.
+- A new iOS app name also updates `TEST_HOST` of the unit test targets. Before,
+  those tests could not start.
+- A dollar sign in an iOS app name is written as `$$`. Before, `A$AP` became `A` in
+  the app. A name with `/`, or with `.` at the start, is refused for iOS. It still
+  works on Android.
+- A setting with a condition, such as `PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]`,
+  gives a warning when it hides the new value.
+- `ios { splash { } }` and `desktop { splash { } }` reach their own platform. Before,
+  iOS and desktop used the values of `android { splash { } }`, and a splash declared
+  only for iOS failed.
+- `splash { dark { enabled = false } }` turns the dark launch screen off, for all
+  platforms or for one. Before, nothing read this switch.
+- `Info.plist` is updated also when the name or the version is set only in `ios { }`, or
+  when only locales are set.
+- An edit of `Info.plist` changes only the keys of KiteConfig. Before, a plist with
+  `<string></string>`, Windows line ends, an emoji or other normal spelling was refused.
+- Turning the iOS splash off removes its entries from `Info.plist` and its empty folders
+  from the asset catalog.
+- A Gradle plugin that brings Xerces, Xalan or Saxon no longer breaks the plist work.
+- `kiteCheck` reports an iOS icon that was installed with another `foregroundScale`.
+- iOS accepts a version with one or two parts, such as `1.4`, when you set the build
+  number yourself.
+- An edit in Xcode no longer discards the configuration cache of every Gradle build.
+- `autoApply` also runs for `embedSwiftExportForXcode`, and for iOS targets with a
+  custom name.
+- `renameSharedModule` accepts Swift files with regex literals such as `/"/` and with
+  quotes inside a string interpolation. It skips files that do not name the module. An
+  error names the file and the line.
+- A request that starts a report task by an alias, an abbreviation or with an
+  option no longer builds an artifact with half of the values, and the plugin no
+  longer resolves task dependencies during configuration.
+- `appId`, `appName`, `version` or `logo` set only in a platform block reaches
+  that platform and is validated there. Before, several of them needed the root
+  value too.
+- A rule for one platform no longer stops a build that turned the value off on
+  that platform.
+- An Android value that cannot be applied because the Android plugin is not
+  visible always stops the build. Before, a debug value, a splash or a value of
+  the `android { }` block was dropped without a message.
+- `autoApply` works when a plugin creates `preBuild` or `prepareKotlinIdeaImport`
+  before the `kiteConfig` block runs, for example with the app in the root
+  project.
+- `ignoreVersionGuards` works for an Android or Kotlin plugin in the root
+  project.
+- A classic Android library module with JVM targets gets the newer of the Android
+  and the desktop toolchain.
+- `compile = 36` keeps the minor SDK level of a module on 36.1.
+- `modules { }` selectors accept every project name that Gradle accepts.
+- `locales { enabled }` cannot change after the model is read.
+- The build prints a warning when several Kotlin Multiplatform modules leave
+  locale discovery without a module to read.
+- `kiteCheck` and `kiteDoctor` compare each platform with its own name, version,
+  identifier, locales and logo. Before, they compared with the shared value, so a
+  project with a platform override failed right after `kiteApply`.
+- `kiteCheck` runs the rules that need the projects of the build too: published
+  build numbers, SDK levels, NDK, module selection, `buildConfig`, `optIns` and the
+  web worker. Before, it passed configurations that the build refused.
+- `KTCNFG092` finds a hand-written `android:theme` in a detected Android module.
+  Before, it only looked when `modules { androidAppDirectory }` was set.
+- `kitePlan` lists the changes an apply would still make under "Planned changes",
+  and prints `[nothing to change]` for an applied project. Before, it always
+  printed `[not calculated]`.
+- `kiteVerify` prints the name, version, build number and locales of each platform
+  that differs from the shared value.
+- Every SARIF result has a location, so code scanning shows it. A finding without
+  a file points at the root build script. A Windows path inside the project is
+  relative, whatever the case of the drive letter.
+- Error messages, reports and the API reference name settings that exist, for
+  example `android { splash { theme } }` and `android { logo { foregroundScale } }`.
+- A file is replaced in one atomic step. Before, the old file was moved away
+  first. A failed second move could delete `project.pbxproj` or `Info.plist`, and
+  a killed build could leave the path empty while the next run reported success.
+- A rewrite puts back an original that a stopped run of version 3.3.0 or older
+  left hidden, and `kiteDoctor` reports it.
+- A stopped icon update no longer blocks every later run. A cancelled build now
+  finishes the batch it is in, and after a kill the same task can run again.
+- `kiteApplyAndroid --continue` no longer removes the launcher icons when the logo
+  task fails.
+- XML and JSON files that git checked out with CRLF line ends no longer count as
+  edited by hand.
+- The refusal of a changed icon names the receipt and gives a safe way out. A
+  receipt with merge conflict markers is reported as such.
+- The dry run of a text change shows every changed line. Before, edits far apart
+  were cut off after 40 lines.
+- `logo { foreground }`, `logo { overlay }` and the splash images can be the output
+  of another task. That task then runs first. Before, every build failed with a
+  circular reference error.
+- A `.DS_Store`, `Thumbs.db` or `desktop.ini` file in a generated folder no longer
+  stops the build.
+- Installed files, receipts and backups get normal file modes instead of
+  owner-only ones, and a replaced file keeps its mode.
+- Small icons keep thin lines and smooth edges. Every size now averages all the
+  pixels of your art. Before, a large logo broke into dots at 16 to 48 px.
+- Round Android icons and rounded macOS icons have smooth edges.
+- A background of any size reaches all edges of the icon. Before, sizes such as
+  1500 or 2500 px left a white or transparent line on two sides.
+- Gray PNG files with transparency keep their gray. Before, they came out too light.
+- An embedded color profile is converted to sRGB, for example Display P3.
+- Large 16-bit PNG files render in the default heap of 512 MB, and faster.
+- The generated web worker file compiles in explicit API mode and with warnings
+  as errors.
+- A web worker job may end with a semicolon or a line comment. A job error
+  carries its message in Firefox and Safari too.
+- A generated build config compiles when its class is named like a Kotlin type,
+  for example `Int`, or when a field named `Int` or `Long` stands beside a
+  minimum value.
+- `android { locales { filterResources } }` keeps the folders `values-iw`,
+  `values-in` and `values-ji` for `he`, `id` and `yi`. Before, Hebrew, Indonesian
+  and Yiddish text was missing from the APK.
+- Kotlin Toolchain plugin: errors about locales, the version, the build number and `buildConfig` name the setting in `module.yaml`. Before, they named the Gradle DSL.
+- Kotlin Toolchain plugin: `kiteSyncIos` trims the version, as the generated object does.
+- `install-kiteconfig.sh` puts the earlier `./kiteconfig` back when the install stops halfway, and refuses a pre-release toolchain that is older than the minimum.
+- Release workflow: a re-run of the failed jobs finds the staged candidate, and a server error no longer counts as "not published".
 
 ## 3.3.0
 

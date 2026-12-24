@@ -12,11 +12,11 @@ class LocaleTagsTest {
 
     @Test
     fun `maps android region and bcp47 tags to apple form`() {
-        assertEquals("pt-BR", androidTagToAppleTag("pt-rBR"))
-        assertEquals("zh-CN", androidTagToAppleTag("zh-rCN"))
-        assertEquals("sr-Latn", androidTagToAppleTag("b+sr+Latn"))
-        assertEquals("en", androidTagToAppleTag("en"))       // plain language passes through
-        assertEquals("pt-BR", androidTagToAppleTag("pt-BR")) // already-apple passes through
+        assertEquals("pt-BR", canonicalLocaleTag("pt-rBR"))
+        assertEquals("zh-CN", canonicalLocaleTag("zh-rCN"))
+        assertEquals("sr-Latn", canonicalLocaleTag("b+sr+Latn"))
+        assertEquals("en", canonicalLocaleTag("en"))       // plain language passes through
+        assertEquals("pt-BR", canonicalLocaleTag("pt-BR")) // already-apple passes through
     }
 
     @Test
@@ -26,6 +26,15 @@ class LocaleTagsTest {
         assertEquals("b+sr+Latn", bcp47ToAndroidQualifier("sr-Latn"))
         assertEquals("b+es+419", bcp47ToAndroidQualifier("es-419"))
         assertEquals("b+car", bcp47ToAndroidQualifier("car"))
+    }
+
+    @Test
+    fun `the Android filter keeps the folders with the old language codes`() {
+        assertEquals(listOf("he", "iw", "id", "in", "yi", "ji"), androidLocaleFilters(listOf("he", "id", "yi")))
+        assertEquals(listOf("he", "iw", "id", "in", "yi", "ji"), androidLocaleFilters(listOf("iw", "in", "ji")))
+        assertEquals(listOf("he-rIL", "iw-rIL"), androidLocaleFilters(listOf("iw-rIL")))
+        assertEquals(listOf("b+he+Hebr", "b+iw+Hebr"), androidLocaleFilters(listOf("he-Hebr")))
+        assertEquals(listOf("en", "pt-rBR", "b+car"), androidLocaleFilters(listOf("en", "pt-BR", "car")))
     }
 
     @Test

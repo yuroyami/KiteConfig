@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteconfig
 
+import io.github.yuroyami.kiteconfig.core.IOS_ICON_DEFAULT_SCALE
 import io.github.yuroyami.kiteconfig.core.LogoPngSnapshot
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.applyLogoOverlay
@@ -8,21 +9,28 @@ import io.github.yuroyami.kiteconfig.core.drawContainScaled
 import io.github.yuroyami.kiteconfig.core.drawCover
 import io.github.yuroyami.kiteconfig.core.encodePng
 import io.github.yuroyami.kiteconfig.core.flattenOverWhite
-import io.github.yuroyami.kiteconfig.core.logoInputFingerprint
-import io.github.yuroyami.kiteconfig.core.overlayFingerprintParameter
+import io.github.yuroyami.kiteconfig.core.iosDeploymentTargetFrom
+import io.github.yuroyami.kiteconfig.core.iosIconInputFingerprint
+import io.github.yuroyami.kiteconfig.core.iosIconInputFingerprintForFiles
 import io.github.yuroyami.kiteconfig.core.parseLogoBackgroundColor
 import io.github.yuroyami.kiteconfig.core.readBoundedLogoPngSnapshot
+import io.github.yuroyami.kiteconfig.core.readUtf8SnapshotStrict
 import io.github.yuroyami.kiteconfig.core.solidColorImage
+import io.github.yuroyami.kiteconfig.core.validateUniversalAppIconDeploymentTarget
 import io.github.yuroyami.kiteconfig.core.withGraphics
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 import java.awt.Color
@@ -41,8 +49,8 @@ import java.security.MessageDigest
  *    so any FG/BG transparency is composited against white.
  *  - Writes `AppIcon-1024.png` + a single-image universal `Contents.json`.
  *
- * Requires Xcode 14+ and an iOS deployment target of at least 12.0 (validated by
- * the root model). This is deliberately non-cacheable because it installs into a
+ * Requires Xcode 14+ and an iOS deployment target of at least 12.0. The task reads
+ * it from the Xcode project before it writes. This is deliberately non-cacheable because it installs into a
  * user-owned Xcode asset catalog and must execute configured recovery, ownership,
  * orphan, and path-safety checks on every invocation.
  *
@@ -50,12 +58,12 @@ import java.security.MessageDigest
  *
  * | Rail | Behaviour |
  * |---|---|
- * | Explicit only | never runs as part of an ordinary build; you invoke it by name |
+ * | Explicit only | runs when you invoke it by name. An ordinary build runs it only with `autoApply` on |
  * | Authorized | the matching DSL block must be configured, or the task is skipped |
  * | `-Pkiteconfig.dryRun=true` | reports what it would write **and remove**, changes nothing |
  * | `-Pkiteconfig.backups=true` | keeps a recovery copy before replacing anything (default) |
  * | Ownership | refuses to overwrite or delete a file it does not own |
- * | Atomic | staged then swapped, so an interrupted run leaves the tree intact |
+ * | Atomic per file | each file is replaced in one step. A failed run is rolled back, a killed run can be repeated |
  *
  * Both `-P` switches accept exactly `true` or `false`; anything else fails the
  * build rather than being read as `false`.
@@ -74,16 +82,21 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
         projectRootDir.convention(project.layout.projectDirectory)
         install.convention(true)
         debugVariant.convention(false)
+        targetNames.convention(emptyList())
     }
 
-    /** Validated explicitly so configured-but-missing files receive actionable plugin diagnostics. */
-    @get:Internal
+    /**
+     * The art. Declared as inputs, so a task that makes the art runs first.
+     *
+     * [InputFiles] accepts a missing file, unlike InputFile. This task reports that itself, with the DSL name.
+     */
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val foregroundPng: RegularFileProperty
 
-    @get:Internal
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val backgroundPng: RegularFileProperty
 
-    @get:Internal
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val overlayPng: RegularFileProperty
 
     @get:[Input Optional] abstract val backgroundColorHex: Property<String>
@@ -96,6 +109,10 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
 
     /** True when this task installs the debug catalog, so messages name `debug { logo { ... } }`. */
     @get:Input abstract val debugVariant: Property<Boolean>
+
+    /** The Xcode project that states the deployment target. A project that is not there states none. */
+    @get:Internal abstract val pbxprojFile: RegularFileProperty
+    @get:Input abstract val targetNames: ListProperty<String>
     @get:Internal abstract val dryRun: Property<Boolean>
     @get:Internal abstract val backup: Property<Boolean>
 
@@ -125,6 +142,9 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
                     "Fix the path or disable logo propagation.",
             )
         }
+        pbxprojFile.asFile.orNull?.takeIf(File::isFile)
+            ?.let { iosDeploymentTargetFrom(readUtf8SnapshotStrict(it).text, targetNames.get().toSet()) }
+            ?.let(::validateUniversalAppIconDeploymentTarget)
         val outDir = appiconsetDir.asFile.get()
         OwnedOutputSafety.requireInstallerInsideProject(
             outDir,
@@ -132,8 +152,8 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
             "iOS AppIcon output",
         )
         OwnedOutputSafety.requireInputOutsideOutput(fgFile, outDir, member("foreground"))
-        val fgSnapshot = decodeLogo(fgFile, member("foreground"))
-        val overlaySnapshot = overlayPng.asFile.orNull?.let { overlayFile ->
+        val overlayFile = overlayPng.asFile.orNull
+        if (overlayFile != null) {
             if (!overlayFile.exists()) {
                 throw GradleException(
                     "[kiteConfig] ${member("overlay")} points to a missing file: " +
@@ -142,103 +162,123 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
                 )
             }
             OwnedOutputSafety.requireInputOutsideOutput(overlayFile, outDir, member("overlay"))
-            decodeLogo(overlayFile, member("overlay"))
         }
-        val fg = overlaySnapshot?.let { applyLogoOverlay(fgSnapshot.image, it.image) } ?: fgSnapshot.image
+        val configuredColor = backgroundColorHex.orNull
+        val bgFile = if (configuredColor == null) requireBackgroundFile(outDir) else null
+        OwnedOutputSafety.requireSafePath(outDir, "iOS AppIcon output")
 
-        val bgDescription: String
-        var bgSnapshot: LogoPngSnapshot? = null
-        val bg = if (backgroundColorHex.isPresent) {
-            val hex = backgroundColorHex.get()
-            bgDescription = "color $hex"
-            var color = parseLogoBackgroundColor(hex)
-            if (color.alpha < 255) {
-                logger.warn(
-                    "[kiteConfig] The color $hex of ${member("background")} is semi-transparent. " +
-                        "flattening over white because App Store icons must be opaque.",
-                )
-                color = flattenOverWhite(color)
-            }
-            solidColorImage(IOS_SIZE, color)
-        } else {
-            val bgFile = backgroundPng.asFile.orNull
-            if (bgFile == null) {
-                throw GradleException(
-                    "[kiteConfig] iOS logo requires ${member("background")}. Set it to color(\"#RRGGBB\") or to image(file).",
-                )
-            }
-            if (!bgFile.exists()) {
-                throw GradleException(
-                    "[kiteConfig] ${member("background")} points to a missing file: " +
-                        "${displayProjectPath(projectRootDir.asFile.get(), bgFile)}. " +
-                        "Fix the path or set ${member("background = color(\"#RRGGBB\")")}.",
-                )
-            }
-            OwnedOutputSafety.requireInputOutsideOutput(bgFile, outDir, member("background"))
-            bgDescription = bgFile.name
-            decodeLogo(bgFile, member("background")).also { bgSnapshot = it }.image
+        val catalogIdentity = catalogIdentity(projectRootDir.asFile.get(), outDir)
+        val metadataBase = (outDir.parentFile?.parentFile ?: outDir.parentFile ?: outDir)
+            .resolve(".kiteconfig/$catalogIdentity")
+        val manifest = metadataBase.resolve("owned-files-v1")
+        val catalogLabel = if (debugVariant.getOrElse(false)) "iOS debug AppIcon" else "iOS AppIcon"
+        warnOnOrphanIcons(outDir)
+
+        // Hashing the art is enough to see that nothing changed, so an ordinary build renders nothing.
+        val fileFingerprint = namingTheArt {
+            iosIconInputFingerprintForFiles(
+                foreground = fgFile,
+                background = bgFile,
+                backgroundColor = configuredColor,
+                overlay = overlayFile,
+                foregroundScale = foregroundScale.orNull,
+            )
         }
+        if (
+            OwnedOutputSafety.isInstalled(
+                installationRoot = outDir,
+                manifestFile = manifest,
+                projectRoot = projectRootDir.asFile.get(),
+                owner = catalogIdentity,
+                expectedRelativePaths = OUTPUT_FILE_NAMES,
+                inputFingerprint = fileFingerprint,
+            )
+        ) {
+            logger.info("[kiteConfig] $catalogLabel is up to date.")
+            return
+        }
+
+        val fgSnapshot = decodeLogo(fgFile, member("foreground"))
+        val overlaySnapshot = overlayFile?.let { decodeLogo(it, member("overlay")) }
+        val fg = overlaySnapshot?.let { applyLogoOverlay(fgSnapshot.image, it.image) } ?: fgSnapshot.image
+        val bgSnapshot = bgFile?.let { decodeLogo(it, member("background")) }
+        val bg = bgSnapshot?.image ?: backgroundPlate(checkNotNull(configuredColor))
 
         // INT_RGB so any residual alpha is composed against opaque white.
         val composite = BufferedImage(IOS_SIZE, IOS_SIZE, BufferedImage.TYPE_INT_RGB).withGraphics {
             color = Color.WHITE
             fillRect(0, 0, IOS_SIZE, IOS_SIZE)
             drawCover(bg, 0, 0, IOS_SIZE, IOS_SIZE)
-            drawContainScaled(fg, IOS_SIZE, foregroundScale.getOrElse(1.0))
+            drawContainScaled(fg, IOS_SIZE, foregroundScale.getOrElse(IOS_ICON_DEFAULT_SCALE))
         }
 
-        OwnedOutputSafety.requireSafePath(outDir, "iOS AppIcon output")
         val pngBytes = encodePng(composite, "iOS app icon")
         val rendered = linkedMapOf(
             "AppIcon-1024.png" to pngBytes,
             "Contents.json" to CONTENTS_JSON.toByteArray(StandardCharsets.UTF_8),
         )
-        val configuredColor = backgroundColorHex.orNull
-        val inputFingerprint = logoInputFingerprint(
-            rendererVersion = RENDERER_FINGERPRINT_VERSION,
+        // Taken from the bytes that were rendered, in case a file changed after the check above.
+        val inputFingerprint = iosIconInputFingerprint(
             foregroundSha256 = fgSnapshot.sha256,
             backgroundSha256 = bgSnapshot?.sha256,
             backgroundColor = configuredColor,
-            parameters = overlayFingerprintParameter(overlaySnapshot?.sha256),
+            overlaySha256 = overlaySnapshot?.sha256,
+            foregroundScale = foregroundScale.orNull,
         )
-        warnOnOrphanIcons(outDir)
 
+        val installer = LogoInstaller(
+            label = "$catalogLabel file",
+            installationRoot = outDir,
+            manifestFile = manifest,
+            backupRoot = backupDir.asFile.get().resolve(catalogIdentity).takeIf { backup.getOrElse(true) },
+            projectRoot = projectRootDir.asFile.get(),
+            owner = catalogIdentity,
+            files = rendered,
+            inputFingerprint = inputFingerprint,
+        )
         if (dry) {
-            rendered.keys.forEach { logger.lifecycle("[kiteConfig][dry-run] would write iOS AppIcon file: $it") }
-            return
-        }
-
-        val catalogIdentity = catalogIdentity(projectRootDir.asFile.get(), outDir)
-        val metadataBase = (outDir.parentFile?.parentFile ?: outDir.parentFile ?: outDir)
-            .resolve(".kiteconfig/$catalogIdentity")
-        val ownershipManifest = metadataBase.resolve("owned-files-v1")
-        if (backup.getOrElse(true)) {
-            OwnedOutputSafety.replaceInstalledFilesWithBackup(
-                installationRoot = outDir,
-                manifestFile = ownershipManifest,
-                backupRoot = backupDir.asFile.get().resolve(catalogIdentity),
-                projectRoot = projectRootDir.asFile.get(),
-                owner = catalogIdentity,
-                files = rendered,
-                inputFingerprint = inputFingerprint,
-            )
+            installer.preview(logger)
+        } else if (installer.install()) {
+            logger.lifecycle("[kiteConfig] $catalogLabel synced from ${fgFile.name} + ${bgFile?.name ?: "color $configuredColor"} (1024×1024 opaque).")
         } else {
-            OwnedOutputSafety.replaceInstalledFiles(
-                installationRoot = outDir,
-                manifestFile = ownershipManifest,
-                projectRoot = projectRootDir.asFile.get(),
-                owner = catalogIdentity,
-                files = rendered,
-                inputFingerprint = inputFingerprint,
-            )
+            logger.info("[kiteConfig] $catalogLabel is up to date.")
         }
-
-        val catalogLabel = if (debugVariant.getOrElse(false)) "iOS debug AppIcon" else "iOS AppIcon"
-        logger.lifecycle("[kiteConfig] $catalogLabel synced from ${fgFile.name} + $bgDescription (1024×1024 opaque).")
     }
 
-    private fun decodeLogo(file: File, label: String): LogoPngSnapshot = try {
-        readBoundedLogoPngSnapshot(file, label)
+    private fun requireBackgroundFile(outDir: File): File {
+        val bgFile = backgroundPng.asFile.orNull
+            ?: throw GradleException(
+                "[kiteConfig] iOS logo requires ${member("background")}. Set it to color(\"#RRGGBB\") or to image(file).",
+            )
+        if (!bgFile.exists()) {
+            throw GradleException(
+                "[kiteConfig] ${member("background")} points to a missing file: " +
+                    "${displayProjectPath(projectRootDir.asFile.get(), bgFile)}. " +
+                    "Fix the path or set ${member("background = color(\"#RRGGBB\")")}.",
+            )
+        }
+        OwnedOutputSafety.requireInputOutsideOutput(bgFile, outDir, member("background"))
+        return bgFile
+    }
+
+    private fun backgroundPlate(hex: String): BufferedImage {
+        var color = parseLogoBackgroundColor(hex)
+        if (color.alpha < 255) {
+            logger.warn(
+                "[kiteConfig] The color $hex of ${member("background")} is semi-transparent, " +
+                    "so it will be flattened over white because App Store icons must be opaque.",
+            )
+            color = flattenOverWhite(color)
+        }
+        return solidColorImage(IOS_SIZE, color)
+    }
+
+    private fun decodeLogo(file: File, label: String): LogoPngSnapshot =
+        namingTheArt { readBoundedLogoPngSnapshot(file, label).reducedFor(IOS_SIZE) }
+
+    /** The core names the bad file and the reason. Gradle should show that text and not a stack trace. */
+    private inline fun <T> namingTheArt(block: () -> T): T = try {
+        block()
     } catch (e: IllegalArgumentException) {
         throw GradleException("[kiteConfig] ${e.message}", e)
     }
@@ -326,7 +366,6 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
 
     companion object {
         internal const val IOS_SIZE = 1024
-        internal const val RENDERER_FINGERPRINT_VERSION = "ios-appicon-renderer-v1"
         private const val MAX_CATALOG_SCAN_ENTRIES = 10_000
         private const val MAX_DISPLAYED_ORPHANS = 20
         internal val OUTPUT_FILE_NAMES = listOf("AppIcon-1024.png", "Contents.json")

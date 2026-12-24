@@ -42,7 +42,7 @@ import org.gradle.api.provider.Property
  * Apple splits what Android keeps in one place. Getting them confused is the
  * usual cause of a rejected TestFlight upload.
  *
- * Both are set in the version topic's `ios { }` corner, not here.
+ * Both are set here, or come from the shared `version`.
  *
  * | Field | Set with | Xcode setting | Who sees it | Rule |
  * |---|---|---|---|---|
@@ -50,7 +50,7 @@ import org.gradle.api.provider.Property
  * | Build number | `ios { version { buildNumber } }`, else the scheme | `CURRENT_PROJECT_VERSION` | TestFlight testers | must be new for each upload of the same version |
  *
  * So a re-upload of `1.4.0` keeps the marketing version and needs a fresh build
- * number. Turn `ios { version { rebuild } }` rather than inventing a
+ * number. Raise `ios { version { rebuild } }` rather than inventing a
  * version nobody shipped.
  *
  * ## What this block does and does not touch
@@ -60,10 +60,8 @@ import org.gradle.api.provider.Property
  * | Bundle id, marketing version, build number | yes, by an explicit `kiteApplyIos` run |
  * | [pbxproj], [podfile], [infoPlist], [appDirectory], [appIconDirectory] | no, they say where to look |
  *
- * Those three are declared elsewhere: the bundle id in `ios { appId { suffix } }`,
- * and both version fields in the version topic's `ios { }` corner.
+ * iOS is part of the plan unless `skip(ios)` or `only(...)` leaves it out.
  *
- * @see KiteConfigIosSyncExtension for the gate that authorizes those writes.
  * @see KiteConfigAndroidExtension for the Android half of the same identity.
  * @see KiteVersionScope for the scheme every platform shares.
  */
@@ -150,12 +148,15 @@ public abstract class KiteConfigIosExtension : KitePlatformExtension() {
      * Needed only when the project has more than one application target. With
      * one, KiteConfig finds it. Naming a target that is not an application
      * target, or one that matches twice, is reported with the candidates.
+     *
+     * Default: empty. Set it to replace a list that a convention plugin named.
      */
-    public fun xcodeTargets(vararg names: String) {
-        xcodeTargetNames.addAll(*names)
-    }
+    public abstract val xcodeTargets: ListProperty<String>
 
-    internal abstract val xcodeTargetNames: ListProperty<String>
+    /** Adds one or more names to [xcodeTargets]. Repeated calls add up. */
+    public fun xcodeTargets(vararg names: String) {
+        xcodeTargets.addAll(*names)
+    }
 
     // --- Transitions ----------------------------------------------------------
 
@@ -177,7 +178,9 @@ public abstract class KiteConfigIosExtension : KitePlatformExtension() {
         newSharedModuleName.set(to)
     }
 
-    internal abstract val previousSharedModuleName: Property<String>
+    /** The Swift module name in the files today, the `from` of [renameSharedModule]. */
+    public abstract val previousSharedModuleName: Property<String>
 
-    internal abstract val newSharedModuleName: Property<String>
+    /** The Swift module name you want, the `to` of [renameSharedModule]. Setting it asks for the rename. */
+    public abstract val newSharedModuleName: Property<String>
 }

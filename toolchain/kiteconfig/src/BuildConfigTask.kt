@@ -1,6 +1,5 @@
 package io.github.yuroyami.kiteconfig.toolchain
 
-import io.github.yuroyami.kiteconfig.core.KiteConfigException
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.generateBuildConfigSource
 import io.github.yuroyami.kiteconfig.core.isValidKotlinIdentifier
@@ -39,40 +38,43 @@ fun generateBuildConfig(
     if (!buildConfig.enabled) return
     // Without identity the object holds only the extra fields, so no id and no version is resolved.
     val identity = buildConfig.includeIdentity
-    if (identity) {
-        // The same rules as the Gradle plugin. An id is checked against the rule of its own
-        // platform only when the module sets it for that platform: appId alone can serve one
-        // platform, and the plugin cannot see which platforms the module has.
-        inToolchainWords {
+    val trimmedVersion = version.trim()
+    val source = inToolchainWords {
+        if (identity) {
+            // The same rules as the Gradle plugin. An id is checked against the rule of its own
+            // platform only when the module sets it for that platform: appId alone can serve one
+            // platform, and the plugin cannot see which platforms the module has.
             validateAppName(appName)
-            validateVersionName(version.trim())
+            validateVersionName(trimmedVersion)
             androidApplicationId?.let(::validateAndroidApplicationId)
             iosBundleId?.let(::validateAppleBundleId)
+            appId?.let(::validateSharedAppId)
         }
+        generateBuildConfigSource(
+            packageName = buildConfig.packageName,
+            className = buildConfig.className,
+            includeIdentity = identity,
+            appName = if (identity) appName else "",
+            versionName = if (identity) trimmedVersion else "",
+            versionCode = if (identity) androidVersionCode(resolveBuildNumber(version, rebuild, buildNumber)) else 0,
+            androidApplicationId = if (identity) androidIdOf(appId, androidApplicationId) else "",
+            iosBundleId = if (identity) iosIdOf(appId, iosBundleId) else "",
+            locales = if (identity) canonicalizeLocales(locales) else emptyList(),
+            customFields = fieldLines(buildConfig.fields),
+            regeneratedBy = TASK_NAME,
+        )
     }
-    val source = generateBuildConfigSource(
-        packageName = buildConfig.packageName,
-        className = buildConfig.className,
-        includeIdentity = identity,
-        appName = if (identity) appName else "",
-        versionName = if (identity) version.trim() else "",
-        versionCode = if (identity) androidVersionCode(resolveBuildNumber(version, rebuild, buildNumber)) else 0,
-        androidApplicationId = if (identity) androidIdOf(appId, androidApplicationId) else "",
-        iosBundleId = if (identity) iosIdOf(appId, iosBundleId) else "",
-        locales = if (identity) canonicalizeLocales(locales) else emptyList(),
-        customFields = fieldLines(buildConfig.fields),
-        regeneratedBy = TASK_NAME,
-    )
     val directory = outputDir.resolve(buildConfig.packageName.replace('.', '/')).createDirectories()
     directory.resolve("${buildConfig.className}.kt").writeText(source)
 }
 
-/** Runs a check of the shared code and words its failure for a `module.yaml` user. */
-private inline fun inToolchainWords(check: () -> Unit) {
-    try {
-        check()
-    } catch (failure: KiteConfigException) {
-        throw IllegalArgumentException(failure.message.orEmpty().inToolchainWords(), failure)
+/** An `appId` that neither platform accepts is wrong, whatever platforms the module has. */
+private fun validateSharedAppId(appId: String) {
+    val android = runCatching { validateAndroidApplicationId(appId) }
+    val apple = runCatching { validateAppleBundleId(appId) }
+    require(android.isSuccess || apple.isSuccess) {
+        "plugins: kiteconfig: appId \"$appId\" is invalid. Use at least two segments with dots, " +
+            "such as com.example.app."
     }
 }
 

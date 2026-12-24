@@ -28,7 +28,7 @@ jq -e --arg version "$version" \
 ./gradlew stageUnsignedReleaseCandidate \
   -PkiteConfig.version="$version" \
   -PkiteConfig.releaseTag="v$version" \
-  --no-configuration-cache --no-daemon --stacktrace
+  --no-build-cache --no-configuration-cache --no-daemon --stacktrace
 test -z "$(find build/unsigned-release-candidate -type f -name '*.asc' -print -quit)"
 test "$(find build/unsigned-release-candidate -type f \
   \( -name '*.jar' -o -name '*.pom' -o -name '*.module' \) | wc -l)" -eq 6

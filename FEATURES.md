@@ -67,23 +67,23 @@ supported.
 | `<platform> { version { publishedBuildNumber } }` | Unset | The highest number already shipped on that platform. The next one must beat it. |
 | `locales { tags }` | Discovered from the shared module's Compose resources | An explicit list replaces discovery. An explicitly empty list means no locales. |
 | `<topic> { enabled }` in a platform block | `true` for declared values | Turning it off stops the write and leaves the value readable. |
-| `skip(p)` / `only(p)` at the root | every platform found | The outer boundary. Exclusion wins over everything, and `only()` with no arguments is an error. |
+| `skip(p)` / `only(p)` at the root | every platform found | The outer boundary. Exclusion wins over everything. `only()` with no arguments is an error, and `skip()` with none changes nothing. |
 | `autoApply` | `false` | Ordinary builds change nothing you commit. `kiteApply` applies the plan when you run it. |
 | `android { sdk(...) }` | Not configured | SDK alignment runs exactly when at least one of `compileSdk`, `minSdk`, `targetSdk`, or `ndk` is set. |
 | `android { locales { filterResources } }` | `false` | Locales do not prune packaged Android resources unless you opt in. |
 | `logo { foreground }` | Unset | Setting it turns the topic on. Nothing is installed without art. |
 | `logo { background }` | Unset | One choice: `color("#RRGGBB")` or `image(file(...))`. |
-| `logo { foregroundScale }` | Each renderer's own ratio | A shared linear ratio in `(0, 1]`, overridable per platform. Unset, existing icons do not move. |
+| `logo { foregroundScale }` | Each renderer's own ratio | A shared linear ratio in `(0, 1]`, overridable per platform. Unset, existing icons do not move. In a Groovy script write `foregroundScale 0.75`, without the equals sign. |
 | `logo { overlay }` | Unset | A PNG drawn over the mark, at the same size and position. |
 | `debug { }` | Off | Each debug value is off until you set it, and applies only where the matching release value is applied. Android reads it for the `debug` build type, iOS for the `Debug` configuration. |
 | `android { debug { buildTypes } }` | `debug` | The build types that receive the debug values. |
 | `ios { debug { configurations } }` | `Debug` | The build configurations that receive the debug values. |
-| `desktop { logo { roundMac } }` | `true` | The generated macOS icon gets Apple's rounded-square mask. |
+| `desktop { logo { roundMac } }` | `true` | The generated macOS icon gets Apple's rounded-square mask and transparent border, so it has the size of other macOS icons. `false` keeps your art on the whole canvas. |
 | `splash { enabled }` | `false` | Artwork, colors, a dark variant, and an empty block all leave it off. |
 | `splash { dark }` | On once a dark value is set | A platform can drop it with `dark { enabled = false }`. |
 | `android { splash { theme } }` | Unset | The app theme the generated style inherits. |
 | `ios { infoPlist { proMotion } }` and `{ nonExemptEncryption }` | Unset | An unset key is left exactly as it is. |
-| `ios { xcodeTargets(...) }` | Empty | KiteConfig finds a sole application target. Naming one is needed only when several exist. |
+| `ios { xcodeTargets(...) }` | Empty | KiteConfig finds a sole application target. Naming one is needed only when several exist. Calls add up; `xcodeTargets = listOf(...)` replaces the list. |
 | `ios { renameSharedModule(...) }` | Not called | Podfile and Swift module-reference migration is off. |
 | `optIns` | Off | On once a marker is added, or with `enabled = true` for the built-in set alone. |
 | `buildConfig` | Off | On once a field is declared, or with `enabled = true` for identity-only output. |
@@ -159,8 +159,8 @@ selected.
 | `android { version { buildNumber } }` | `Property<String>` | Android store build number, read as one whole number in `1..2_100_000_000`. It follows the scheme unless you assign a value. |
 | `android { version { rebuild } }` | `Property<Int>` | Feeds the scheme as `v.rebuild`. Bump it when Play has already taken the current code. |
 | `android { version { publishedBuildNumber } }` | `Property<String>` | Optional offline lower bound. The next resolved Android code must be greater while Android version propagation is active for a detected app. KiteConfig does not contact a store. |
-| `ios { version }` | `Property<String>` | Apple `MARKETING_VERSION`. It must contain three non-negative integer components. |
-| `ios { version { buildNumber } }` | `Property<String>` | Apple `CURRENT_PROJECT_VERSION`. It follows the scheme unless you assign a value. An assigned value accepts one to three numeric components. The positive first part may use at most four digits, and each optional later part may use at most two. |
+| `ios { version }` | `Property<String>` | Apple `MARKETING_VERSION`. It must contain one to three non-negative integer components. The scheme needs three, so a shorter version also needs `buildNumber`. |
+| `ios { version { buildNumber } }` | `Property<String>` | Apple `CURRENT_PROJECT_VERSION`. It follows the scheme unless you assign a value. An assigned value accepts one to three numeric components of at most ten digits each. The first one must be positive. |
 | `ios { version { rebuild } }` | `Property<Int>` | Feeds the scheme as `v.rebuild` for Apple. Bump it when TestFlight has already taken the current build number. |
 | `appId` | `Property<String>` | Reverse-DNS base for every platform identifier. |
 | `<platform> { appId }` | `Property<String>` | That platform's exact identifier. No suffix is involved once it is set. |
@@ -270,10 +270,11 @@ iOS:
   configuration keeps the release values. No new scheme or target is needed.
 - A named configuration that the target does not have fails the plan before
   anything is written.
-- The debug name is written as `PRODUCT_NAME`, which also names the app's
-  Swift module in those configurations. A test target that uses
-  `@testable import` then needs `PRODUCT_MODULE_NAME` set in the app target,
-  or `ios { debug { appName { enabled = false } } }`.
+- The iOS name, release and debug, is written as `PRODUCT_NAME`, which also names
+  the app bundle and the app's Swift module. `TEST_HOST` of the unit test targets
+  follows the new name. A test target that uses `@testable import` needs
+  `PRODUCT_MODULE_NAME` set in the app target, or `appName { enabled = false }`
+  in `ios { }` or `ios { debug { } }`.
 - The debug icon is installed into `AppIcon-Debug.appiconset`, next to the
   release catalog, with the same receipts, backups and fingerprints. When the
   debug icon is turned off, the next apply removes the files the receipt owns,
@@ -305,7 +306,18 @@ Selectors tell KiteConfig exactly where a value or generated file belongs.
 Active selectors are validated and must contain unique entries. Unknown
 projects, projects with the wrong plugin, ambiguous apps, ambiguous Xcode
 targets, and attempts to assign one bundle ID to multiple apps fail with a clear
-error. Two or more KMP projects also fail when `modules.shared` is not set.
+error. With two or more KMP projects, `buildConfig`, the Kotlin/Native opt-ins and
+the web worker fail when `modules.shared` is not set and they name no project of
+their own. Locale discovery then has no module to read, and the build prints a
+warning when one of the modules holds translated resources.
+
+A platform that the project does not have is left out. The Android icons need an
+Android application, `modules.androidApps` or `modules.androidAppDirectory`. The
+iOS icons need the Xcode project, the asset catalog or a path that you set in
+`ios { }`. Without them `kiteApply` skips the icons and prints one line.
+
+With configure on demand, Gradle does not configure every project, so the shared
+module cannot be detected. `buildConfig` and the web worker need it by name there.
 
 The root project participates in project discovery. A selected value can point
 to the root project when the root applies the required platform plugin.
@@ -320,7 +332,7 @@ Use typed Gradle path properties:
 | `modules.androidAppDirectory` | Android application directory used by the icon installer |
 | `ios.pbxproj` | Source `project.pbxproj` used by explicit Apple sync |
 | `ios.podfile` | Podfile used by explicit shared-module migration |
-| `ios.infoPlist` | Source XML Info.plist used by explicit sanitization |
+| `ios.infoPlist` | Source XML Info.plist used by explicit sanitization. Default: `INFOPLIST_FILE` of the Xcode target |
 | `ios.appDirectory` | Apple source tree used for narrowly scoped Swift import migration |
 | `ios.appIconDirectory` | AppIcon installation directory |
 
@@ -383,6 +395,8 @@ entries.
 - On AGP 8, density, ABI, and unrelated resource configurations are preserved.
   The locale-shaped `car` UI-mode qualifier is also preserved. A `car` locale
   is emitted as the unambiguous `b+car`.
+- `he`, `id` and `yi` also keep the folders with the old codes `values-iw`,
+  `values-in` and `values-ji`, which AndroidX and most apps use.
 - The filtered locale list must not be empty.
 - Android libraries are never pruned.
 
@@ -403,11 +417,20 @@ entries.
 
 App-scoped identity values are applied during AGP DSL finalization, after the
 module's own `android {}` block. A value declared in `kiteConfig { }` therefore wins.
-Leaving a value unset preserves the module's value.
+Leaving a value unset preserves the module's value. The build prints one warning
+that names the module values it replaced. It cannot name the Java source and target
+compatibility, because the Android plugin does not let it read them at that point.
+
+They go to `defaultConfig`, so a product flavor that sets `applicationId`,
+`versionCode` or `versionName` still wins over them. The build prints a warning
+that names those flavor values.
 
 SDK levels and the NDK version live in `android { }`. Use `android.ndk` for the
 NDK. Alignment runs only for the values you actually set; leave them unset to
-leave the module's own values alone.
+leave the module's own values alone. `android.compileSdkMinor` adds a minor level,
+for example `compileSdk = 36` and `compileSdkMinor = 1` for API 36.1. It needs
+Android Gradle plugin 9. Without it a module that already compiles against a minor
+level of the same `compileSdk` keeps that level.
 
 `jvm { target }` is the shared bytecode level. It aligns Java and Kotlin together in
 classic Android modules and Kotlin JVM targets in detected Kotlin
@@ -420,9 +443,9 @@ NDK syntax, Java levels, and supported runtime tool versions.
 ## Generated BuildConfig
 
 BuildConfig generation is an optional way to read public app identity and
-client configuration from KMP code. Configuring `buildConfig { }` turns it on.
-Opening the block is the only switch: remove or comment out `buildConfig { }`
-to turn generation off.
+client configuration from KMP code. It is on as soon as `buildConfig { }` has a
+field, or when you set `enabled = true` for the identity alone. Set
+`enabled = false` to turn it off and keep the block.
 
 When enabled, KiteConfig:
 
@@ -600,23 +623,54 @@ Explicit Xcode sync can update:
 - marketing version;
 - build number;
 - project-level locale regions;
-- an existing AppIcon catalog assignment.
+- the AppIcon catalog assignment.
+
+A setting that the target does not state yet is added to each of its build
+configurations. Projects from the Kotlin Multiplatform wizard keep the name, the
+bundle ID and the versions in `Config.xcconfig`. A value in the target wins over
+that file, so after the first run change these values in `kiteConfig { }`, not in
+the `.xcconfig` file. KiteConfig does not edit `.xcconfig` files. A setting that
+already holds its value stays exactly as it is written.
 
 KiteConfig follows `PBXNativeTarget` application entries through their
 configuration-list IDs to exact `XCBuildConfiguration` entries. It can select
 one or more named application targets, but it refuses to assign one bundle ID
 to multiple app targets.
 
+The bundles inside the selected application follow it: extensions, App Clips and
+watch apps. KiteConfig finds them through the target dependencies and the embed
+phases. They get the same marketing version and build number, and an id that
+starts with the old application id gets the new one in front, per build
+configuration. An id with another prefix gives a warning that names the target,
+because Xcode refuses to embed such a bundle. `TEST_HOST` and `BUNDLE_LOADER` of
+the unit test targets follow a new application name.
+
+A conditional setting such as `PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]` wins over
+the plain one in Xcode. KiteConfig leaves it alone and warns when its value differs.
+
+An iOS name must not contain `/` or start with `.`, because it is also the file name
+of the app. A dollar sign is written as `$$`, so Xcode shows the name as you wrote it.
+
 There is no global build-settings fallback. Missing targets, malformed graph
-links, missing expected settings, duplicate objects, garbage input, and parser
+links, duplicate settings, duplicate objects, garbage input, and parser
 uncertainty stop the complete plan. Text replacement handles special
 characters without regex replacement errors.
 
 ### Source Info.plist
 
-Plist sanitization runs when you set
-the facts you declared. The sanitizer supports source XML
-property lists only. It does not convert binary, OpenStep, or generated plists.
+Plist sanitization runs when a value that belongs there reaches iOS: a name, a
+version, a build number, locales, or a fact in `ios { infoPlist { } }`. The
+sanitizer supports source XML property lists only. It does not convert binary,
+OpenStep, or generated plists.
+
+KiteConfig edits the plist that `INFOPLIST_FILE` of the application target names.
+`ios { infoPlist { path } }` chooses another one, and a warning tells you when
+Xcode does not read it. When the project does not say, the path is
+`iosApp/iosApp/Info.plist`.
+
+A project without a source plist keeps working for the name and the versions.
+`splash { enabled }`, `infoPlist { proMotion }` and
+`infoPlist { nonExemptEncryption }` need one, so the task fails without it.
 
 It:
 
@@ -625,7 +679,8 @@ It:
 - rejects unsafe declarations;
 - rejects duplicate or malformed root dictionary entries;
 - rejects input larger than 4 MiB when measured as UTF-8;
-- requires a lossless baseline round trip;
+- changes only the keys that KiteConfig manages. Comments, line ends, entities and every
+  other spelling in the file stay as they are;
 - can add KiteConfig build-setting references;
 - can manage `ITSAppUsesNonExemptEncryption` through
   `ios { infoPlist { nonExemptEncryption } }`;
@@ -647,9 +702,12 @@ The migration:
 
 - updates at most one exact local-pod declaration;
 - updates only plain, exact Swift module imports;
-- masks comments, strings, raw strings, and extended regex literals before
+- prints a warning with the file and line of every pod and Swift line that still
+  names the old module;
+- masks comments, strings, raw strings, and regex literals before
   matching imports;
-- stops before any write when it finds an unterminated lexical region;
+- stops before any write when it finds an unterminated lexical region in a file that
+  names the old module, and says which file and line;
 - skips dependency, vendor, build, checkout, user-data, and symlink trees.
 
 It does not rename a directory, update `settings.gradle`, run CocoaPods, or
@@ -660,9 +718,13 @@ change qualified, testable, implementation-only, or bridging-header imports.
 The icon installers and their platform consumers form one contract. Installing
 files does not prove that the app uses them.
 
-The Android application manifest remains user-owned. It must point to
-`@mipmap/ic_launcher` and, when used,
-`@mipmap/ic_launcher_round`.
+KiteConfig never edits the Android application manifest. When the manifest names
+no icon, the generated manifest overlay sets `android:icon` to
+`@mipmap/ic_launcher` and `android:roundIcon` to `@mipmap/ic_launcher_round`. It
+sets each one only when the resource exists, so a build before the first
+`kiteApply` passes. An icon that a manifest under `src/` names is kept, so it
+must point to the installed resource. A module whose main manifest is not at
+`src/main/AndroidManifest.xml` keeps full control.
 
 The selected Xcode app target must define
 `ASSETCATALOG_COMPILER_APPICON_NAME` for the configured catalog, which is
@@ -687,6 +749,8 @@ The installer:
 - limits each PNG to 32 MiB;
 - limits each dimension to 4,096 pixels;
 - limits decoded content to 16,777,216 pixels;
+- reads every PNG encoding as 8-bit sRGB, and converts an embedded color profile
+  such as Display P3;
 - rejects an input located inside the output tree;
 - contains the foreground without stretching it;
 - covers the canvas with the background;
@@ -744,11 +808,25 @@ fine they read as a failure.
 
 Recovery backups under `.kiteconfig/recovery` are a different matter: they are
 local safety copies of your pre-existing files, they can be large, and they are
-not worth committing.
+not worth committing. The same goes for the empty lock files beside the receipts,
+and for the `.kiteconfig.bak` files that versions up to 3.3.0 wrote beside your
+Xcode project and `Info.plist`.
 
 ```gitignore
-.kiteconfig/recovery/
+**/.kiteconfig/recovery/
+**/.kiteconfig/**/*.lock
+*.kiteconfig.bak
 ```
+
+**When git changes the icons or the receipt alone.** The two belong together, so
+the installer then refuses with the name of the file and of the receipt. For one
+file, delete that file and run the installer again. For many files, delete the
+receipt: the next run treats the files as yours, copies them to
+`.kiteconfig/recovery` and installs the current icons. After a merge conflict,
+take the icons and the receipt from the same side.
+
+Line ends do not matter. An XML or JSON file that git checked out with CRLF still
+matches its checksum.
 
 ### Legacy Android icon takeover
 
@@ -758,51 +836,69 @@ that the current installer will claim.
 
 The takeover:
 
-- is available only through an explicit task or the enabled installer
-  transaction;
+- is part of the installer, in the same transaction as the new icons, so a failed
+  install leaves the old icons in place;
 - requires a complete replacement icon;
-- records SHA-256 provenance before deleting the first candidate;
+- copies each file to `.kiteconfig/recovery` and records its SHA-256 before the
+  first change, unless `backups = false`;
 - shares the icon installer's ownership lock;
 - preserves current manifest-owned icons;
 - rolls back removed files if the batch cannot finish;
 - lists exact candidates without changing them when `dryRun = true`.
 
+An install that would change nothing ends after the checksums are compared. It
+renders nothing and prints nothing.
+
+The logo can come from another task, for example
+`foreground.set(renderLogo.flatMap { it.output })`. That task then runs first.
+
 ## Launch screens
 
-`splash { }` delivers a launch screen from one block. Opening the block is the
-switch; it flows to every platform unless you stop it.
+`splash { }` delivers a launch screen from one block. It is off until you set
+`enabled = true`. Then it flows to every platform unless you stop it. Android also
+needs the name of your app theme, in `android { splash { theme } }`.
 
 ```kotlin
 splash {
+    enabled = true
     image = layout.projectDirectory.file("art/splash.png")   // default: logo { foreground }
     backgroundColor = "#101014"                              // default: the color of logo { background }
     dark {
         image = layout.projectDirectory.file("art/splash-dark.png")
         backgroundColor = "#000000"
     }
-    android { theme = "Theme.App.Splash" }
+}
+android {
+    splash { theme = "Theme.App" }
 }
 ```
 
 | Member | Default | Notes |
 | --- | --- | --- |
+| `enabled` | `false` | Turns the launch screen on. |
 | `image` | `logo { foreground }` | Art for the launch screen. |
 | `backgroundColor` | the color of `logo { background }` | Background behind the art. |
 | `dark { image }`, `dark { backgroundColor }` | unset | Dark-mode variant. |
-| `android { theme }` | unset | Theme name for the generated Android 12 splash. |
+| `android { splash { theme } }` | unset | The app theme that the generated Android 12 splash theme inherits and returns to. Required on Android. |
+
+Android 12 hides everything outside a circle of 192 dp. Art that reaches into the
+corners gets smaller until all of it is inside. Art that already fits keeps its size.
 
 Android and desktop splashes are generated into `build/`. The iOS delivery
 writes `UILaunchScreen` and asset-catalog entries into your Xcode project, so it
-is applied with the rest of the iOS plan. Diagnostics are `KTCNFG090` to `KTCNFG095`.
+is applied with the rest of the iOS plan. When you turn the splash off, the next
+apply removes the assets and the `UILaunchScreen` entries that name them. An empty
+`UILaunchScreen` stays, because iOS needs it to run the app in full screen.
+Diagnostics are `KTCNFG090` to `KTCNFG095`.
 
 ## Diagnostics
 
 | Task | Behavior |
 |---|---|
-| `kiteVerify` | Prints the best available resolved values and selected paths. It does not change files. |
+| `kiteVerify` | Prints the best available resolved values and selected paths, with an extra line for each platform value that differs from the shared one. It does not change files. |
 | `kiteDoctor` | Runs resilient setup checks and reports findings. Findings do not fail the task. |
 | `kiteCheck` | Uses the same checks, writes deterministic JSON or SARIF, then fails on errors or optionally on warnings. |
-| `kitePlan` | Reports selected operations, paths, targets, and policies without changing files. |
+| `kitePlan` | Reports selected operations, the paths they may touch, targets, policies, and the changes an apply would still make. It does not change files. |
 
 Choose the report of the strict CI task on the command line:
 
@@ -828,13 +924,19 @@ Stable diagnostic families are:
 | `KTCNFG070` to `KTCNFG071` | Exact Android project and Xcode target selectors |
 | `KTCNFG080` to `KTCNFG087` | Desktop identity, icons, Compose plugin compatibility, application selection, bundle identifier, package version, and Linux or Windows packaging names |
 | `KTCNFG090` to `KTCNFG095` | Splash delivery, automatic application, and Xcode-driven build timing |
+| `KTCNFG100` | A rule that stops an ordinary build, one finding for each broken rule |
 | `KTCNFG901` to `KTCNFG952` | Provider, path, and input-fingerprint resolution |
 | `KTCNFG960` to `KTCNFG975` | Splash, version-guard, auto-rewrite, model validation, and debug-build provider resolution |
 | `KTCNFG999` | Unexpected diagnostic-engine failure |
 
-`KTCNFG011` reports a managed plist key that does not yet carry the declared value. It is a
-warning that describes intentionally preserved drift. `REPLACE` remains an
-error until the explicit migration applies the replacement.
+`KTCNFG011` reports a managed plist key that does not yet carry the declared
+value. It is an error until `kiteApplyIos` writes the value.
+
+`KTCNFG094` and `KTCNFG095` are advice about when changes are applied. They pass,
+so an aligned project also passes `--fail-on-warnings`.
+
+A finding that has no file of its own points at the root build script in SARIF,
+because code scanning shows only results that have a location.
 
 `KTCNFG021` checks the values in the Xcode project. `PRODUCT_NAME = Jetzy;` and
 `PRODUCT_NAME = "Jetzy";` hold the same value, so a project that differs only in
@@ -846,20 +948,28 @@ a value differs.
 Every migration or installer follows these rules:
 
 - The capability stays off until you configure its block.
-- Ordinary build tasks do not depend on source-changing tasks.
+- Ordinary build tasks do not depend on source-changing tasks, unless you set
+  `autoApply = true`.
 - The complete operation is planned before the first source write.
 - User-owned text is read as strict UTF-8.
 - Paths must stay inside their declared roots.
 - Symlinks and special files are rejected.
-- Text changes use sibling staging and atomic replacement where supported.
+- Every file is staged beside its target and replaces it with one atomic rename.
+  The target path is never empty in between.
+- A batch of several files is not atomic. A killed process can leave some files
+  new and some old. The next run finishes the batch, and it puts back originals
+  that a stopped run of version 3.3.0 or older left hidden.
+- Cancelling a build does not cut a batch in half. It takes effect after the
+  batch.
 - Directory durability is attempted after replacement.
-- When `backups` is enabled, first-contact text recovery uses a write-once
-  `.kiteconfig.bak` copy.
+- When `backups` is enabled, first-contact text recovery uses a write-once copy
+  in `.kiteconfig/recovery/text`. A `.kiteconfig.bak` file that an older version
+  wrote beside the original stays valid, and no second copy is made.
 - Multi-file Apple work locks and stages the complete batch.
 - Source snapshots are checked again immediately before commit.
 - A later commit failure rolls back files already changed by that transaction.
 - Swift discovery is limited to depth 32 and 10,000 entries.
-- Each text file is limited to 64 MiB.
+- Each text file is limited to 64 MiB, and `project.pbxproj` to 16 MiB.
 - The combined Apple snapshot and rendered-output budget is 256 MiB.
 - Generated and installed assets use owner IDs, normalized relative paths,
   checksums, lock files, and atomic ownership manifests.

@@ -1,10 +1,11 @@
 package io.github.yuroyami.kiteconfig
 
 import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.dsl.CommonExtension
 import com.android.build.api.dsl.LibraryExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.LibraryAndroidComponentsExtension
-import io.github.yuroyami.kiteconfig.core.bcp47ToAndroidQualifier
+import io.github.yuroyami.kiteconfig.core.androidLocaleFilters
 import io.github.yuroyami.kiteconfig.core.validateJavaVersion
 import org.gradle.api.GradleException
 import org.gradle.api.JavaVersion
@@ -46,6 +47,8 @@ internal object ClassicAndroidWiring {
     fun wireApplication(project: Project, ext: KiteConfigExtension, resilient: Boolean) {
         val components = project.extensions
             .findByType(ApplicationAndroidComponentsExtension::class.java) ?: return
+        // The Android plugin sets an NDK version of its own, which is no declaration.
+        val defaultNdk = project.extensions.findByType(ApplicationExtension::class.java)?.ndkVersion
         components.finalizeDsl { android ->
             val dc = android.defaultConfig
             val drift = ConfigDriftLog(project)
@@ -61,7 +64,7 @@ internal object ClassicAndroidWiring {
 
             if (receivesAppScopedValues) {
                 project.wireValueGroup(resilient, "applicationId") {
-                    if (ext.appIdFlowsTo(KitePlatform.ANDROID).get() && ext.appId.isPresent) {
+                    if (ext.appIdReaches(KitePlatform.ANDROID)) {
                         val applied = ext.androidApplicationId.get()
                         drift.observe("applicationId", dc.applicationId, applied)
                         dc.applicationId = applied
@@ -85,7 +88,9 @@ internal object ClassicAndroidWiring {
                 }
                 project.wireValueGroup(resilient, "the appName placeholder") {
                     if (ext.appNameFlowsTo(KitePlatform.ANDROID).get() && ext.effectiveAppNameFor(KitePlatform.ANDROID).isPresent) {
-                        dc.manifestPlaceholders["appName"] = ext.effectiveAppNameFor(KitePlatform.ANDROID).get()
+                        val applied = ext.effectiveAppNameFor(KitePlatform.ANDROID).get()
+                        drift.observe("manifestPlaceholders.appName", dc.manifestPlaceholders["appName"], applied)
+                        dc.manifestPlaceholders["appName"] = applied
                     }
                 }
                 project.wireValueGroup(resilient, "the debug build types") {
@@ -110,7 +115,11 @@ internal object ClassicAndroidWiring {
                                 drift.observe("buildTypes.$name.applicationIdSuffix", buildType.applicationIdSuffix, it)
                                 buildType.applicationIdSuffix = it
                             }
-                            debugName?.let { buildType.manifestPlaceholders["appName"] = it }
+                            debugName?.let {
+                                val declared = buildType.manifestPlaceholders["appName"]
+                                drift.observe("buildTypes.$name.manifestPlaceholders.appName", declared, it)
+                                buildType.manifestPlaceholders["appName"] = it
+                            }
                         }
                     }
                 }
@@ -121,7 +130,7 @@ internal object ClassicAndroidWiring {
                         // discovery can genuinely have no answer yet, and the message
                         // has to name the two ways to give it one rather than say the
                         // list came out empty.
-                        val l = ext.canonicalLocalesFor(KitePlatform.ANDROID).get().map(::bcp47ToAndroidQualifier)
+                        val l = androidLocaleFilters(ext.canonicalLocalesFor(KitePlatform.ANDROID).get())
                         require(l.isNotEmpty()) {
                             "[kiteConfig] android { locales { filterResources } } needs the locale list " +
                                 "before Android settles its resources, and nothing has answered yet. " +
@@ -137,12 +146,12 @@ internal object ClassicAndroidWiring {
             project.wireValueGroup(resilient, "the SDK levels") {
                 if (ext.effectiveApplySdkLevels.get()) {
                     val sdk = ext.android
-                    if (sdk.compileSdk.isPresent) {
-                        val applied = sdk.compileSdk.get()
-                        drift.observe("compileSdk", android.compileSdk, applied)
-                        android.compileSdk = applied
+                    applyCompileSdk(android, sdk, drift)
+                    if (sdk.ndk.isPresent) {
+                        val applied = sdk.ndk.get()
+                        if (android.ndkVersion != defaultNdk) drift.observe("ndkVersion", android.ndkVersion, applied)
+                        android.ndkVersion = applied
                     }
-                    if (sdk.ndk.isPresent) android.ndkVersion = sdk.ndk.get()
                     if (sdk.minSdk.isPresent) {
                         val applied = sdk.minSdk.get()
                         drift.observe("minSdk", dc.minSdk, applied)
@@ -158,12 +167,25 @@ internal object ClassicAndroidWiring {
             project.wireValueGroup(resilient, "the Java compatibility level") {
                 val level = ext.effectiveJvmTargetFor(KitePlatform.ANDROID)
                 if (level.isPresent) {
-                    val jv = JavaVersion.toVersion(validateJavaVersion(level.get()))
-                    android.compileOptions.sourceCompatibility = jv
-                    android.compileOptions.targetCompatibility = jv
+                    applyJavaLevel(android, JavaVersion.toVersion(validateJavaVersion(level.get())))
                 }
             }
             drift.report()
+            if (receivesAppScopedValues) {
+                project.wireValueGroup(resilient, "the product flavor check") {
+                    val flavors = android.productFlavors.flatMap { flavor ->
+                        listOf(
+                            Triple("${flavor.name}.applicationId", flavor.applicationId, dc.applicationId)
+                                .takeIf { ext.appIdReaches(KitePlatform.ANDROID) },
+                            Triple("${flavor.name}.versionName", flavor.versionName, dc.versionName)
+                                .takeIf { ext.versionFlowsTo(KitePlatform.ANDROID).get() },
+                            Triple("${flavor.name}.versionCode", flavor.versionCode, dc.versionCode)
+                                .takeIf { ext.versionFlowsTo(KitePlatform.ANDROID).get() },
+                        )
+                    }
+                    reportFlavorValues(project, flavors.filterNotNull())
+                }
+            }
         }
 
         // An exact debug identifier is a variant property: the DSL only knows suffixes.
@@ -185,18 +207,19 @@ internal object ClassicAndroidWiring {
     fun wireLibrary(project: Project, ext: KiteConfigExtension, resilient: Boolean) {
         val components = project.extensions
             .findByType(LibraryAndroidComponentsExtension::class.java) ?: return
+        val defaultNdk = project.extensions.findByType(LibraryExtension::class.java)?.ndkVersion
         components.finalizeDsl { android ->
             val dc = android.defaultConfig
             val drift = ConfigDriftLog(project)
             project.wireValueGroup(resilient, "the SDK levels") {
                 if (ext.effectiveApplySdkLevels.get()) {
                     val sdk = ext.android
-                    if (sdk.compileSdk.isPresent) {
-                        val applied = sdk.compileSdk.get()
-                        drift.observe("compileSdk", android.compileSdk, applied)
-                        android.compileSdk = applied
+                    applyCompileSdk(android, sdk, drift)
+                    if (sdk.ndk.isPresent) {
+                        val applied = sdk.ndk.get()
+                        if (android.ndkVersion != defaultNdk) drift.observe("ndkVersion", android.ndkVersion, applied)
+                        android.ndkVersion = applied
                     }
-                    if (sdk.ndk.isPresent) android.ndkVersion = sdk.ndk.get()
                     if (sdk.minSdk.isPresent) {
                         val applied = sdk.minSdk.get()
                         drift.observe("minSdk", dc.minSdk, applied)
@@ -208,15 +231,30 @@ internal object ClassicAndroidWiring {
             project.wireValueGroup(resilient, "the Java compatibility level") {
                 val level = ext.effectiveJvmTargetFor(KitePlatform.ANDROID)
                 if (level.isPresent) {
-                    val jv = JavaVersion.toVersion(validateJavaVersion(level.get()))
-                    android.compileOptions.sourceCompatibility = jv
-                    android.compileOptions.targetCompatibility = jv
+                    applyJavaLevel(android, JavaVersion.toVersion(validateJavaVersion(level.get())))
                 }
             }
             drift.report()
         }
     }
 
+    /** A module on a minor level of the same API level keeps it, unless the model names a minor level. */
+    private fun applyCompileSdk(android: CommonExtension, sdk: KiteConfigAndroidExtension, drift: ConfigDriftLog) {
+        val level = sdk.compileSdk.orNull ?: return
+        val minor = sdk.compileSdkMinor.orNull
+        if (android.compileSdk == level && (minor == null || minor == android.compileSdkMinor)) return
+        drift.observe("compileSdk", sdkLabel(android.compileSdk, android.compileSdkMinor), sdkLabel(level, minor))
+        android.compileSdk { version = if (minor == null) release(level) else release(level) { minorApiLevel = minor } }
+    }
+
+    /**
+     * The Android plugin refuses to read these two levels until it finalized them, so a
+     * module value that is replaced here cannot be reported.
+     */
+    private fun applyJavaLevel(android: CommonExtension, level: JavaVersion) {
+        android.compileOptions.sourceCompatibility = level
+        android.compileOptions.targetCompatibility = level
+    }
 }
 
 // -------------------------------------------------------------------- Splash
@@ -238,10 +276,10 @@ internal fun wireAndroidSplash(project: Project, ext: KiteConfigExtension, resil
     // Registered, not realized. Gradle only configures a task something asks for,
     // so a failing provider behind a splash that is off never runs.
     val splashTask = project.tasks.register<GenerateAndroidSplashTask>("kiteInternalAndroidSplash") {
-        image.set(ext.effectiveSplashImage)
-        darkImage.set(ext.effectiveSplashDarkImage)
-        backgroundColor.set(ext.effectiveSplashColor)
-        darkBackgroundColor.set(ext.effectiveSplashDarkColor)
+        image.set(ext.effectiveSplashImageFor(KitePlatform.ANDROID))
+        darkImage.set(ext.effectiveSplashDarkImageFor(KitePlatform.ANDROID))
+        backgroundColor.set(ext.effectiveSplashColorFor(KitePlatform.ANDROID))
+        darkBackgroundColor.set(ext.effectiveSplashDarkColorFor(KitePlatform.ANDROID))
         theme.set(ext.effectiveSplashAndroidTheme)
         outputDir.set(project.layout.buildDirectory.dir("generated/kiteconfig/splash-res"))
     }

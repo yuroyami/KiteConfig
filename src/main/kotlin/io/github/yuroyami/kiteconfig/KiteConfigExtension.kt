@@ -2,7 +2,6 @@
 
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.validateAppleBundleId
 import org.gradle.api.Action
@@ -158,12 +157,12 @@ import org.gradle.api.provider.Provider
  * list and for the two values that resolve later than the rest.
  *
  * @see KiteAppNameScope for name overrides and flow.
- * @see KiteIdScope for identity suffix corners.
- * @see KiteVersionScope for the formula and version corners.
+ * @see KiteAppIdScope for the identifier of one platform.
+ * @see KiteVersionScope for the version and the build-number scheme.
  * @see KiteLocalesScope for the pinned list and the Android res filter.
- * @see KiteConfigLogoExtension for icon art.
+ * @see KiteLogoScope for icon art.
  * @see KiteSplashScope for launch-screen art on all three platforms.
- * @see VersionCodeScheme for the build-number formula input.
+ * @see VersionCodeScheme for a build-number scheme of your own.
  */
 @KiteDsl
 public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
@@ -206,6 +205,48 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         )
     }
 
+    /** True when [p] has a name and receives it. */
+    internal fun appNameReaches(p: KitePlatform): Boolean =
+        appNameFlowsTo(p).get() && effectiveAppNameFor(p).isPresent
+
+    /** True when [p] has an identifier, its own or the shared one, and receives it. */
+    internal fun appIdReaches(p: KitePlatform): Boolean =
+        appIdFlowsTo(p).get() && effectiveAppIdFor(p).isPresent
+
+    /**
+     * The identifier the Windows upgrade code comes from. The shared one wins, so the code of
+     * a published app does not change when desktop gets a suffix.
+     */
+    internal val upgradeUuidSeed: Provider<String>
+        get() = appId.orElse(effectiveAppIdFor(KitePlatform.DESKTOP))
+
+    /**
+     * The values that Android application modules receive, one question each. The project
+     * selection, the validation and the diagnostics all read this list, so they agree.
+     */
+    internal val androidAppValueGates: List<() -> Boolean>
+        get() = listOf(
+            { appNameReaches(KitePlatform.ANDROID) },
+            { appIdReaches(KitePlatform.ANDROID) },
+            {
+                versionFlowsTo(KitePlatform.ANDROID).get() &&
+                    (effectiveVersionFor(KitePlatform.ANDROID).isPresent || effectiveAndroidVersionCode.isPresent)
+            },
+            { effectiveFilterAndroidResources.get() },
+        )
+
+    /** Everything that needs the Android Gradle plugin classes, on applications and libraries. */
+    internal val androidIntegrationGates: List<() -> Boolean>
+        get() = androidAppValueGates + listOf<() -> Boolean>(
+            { debugAppIdFlowsTo(KitePlatform.ANDROID).get() },
+            { debugAppNameFlowsTo(KitePlatform.ANDROID).get() },
+            { debugLogoFlowsTo(KitePlatform.ANDROID).get() },
+            { effectiveAndroidSplash.get() },
+            { effectiveApplySdkLevels.get() },
+            { effectiveJvmTargetFor(KitePlatform.ANDROID).isPresent },
+            { effectiveJvmToolchainFor(KitePlatform.ANDROID).isPresent },
+        )
+
     // ------------------------------------------------------------------ Splash
 
     /** The splash topic. Off until `splash { enabled = true }`. */
@@ -214,7 +255,6 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal val splash: KiteSplashScope
         get() = nested()
 
-    /** Turned on for [p] when that platform, or the root, asked for a launch screen. */
     /**
      * True only when the root selected [p] AND that platform's own gate says so.
      *
@@ -225,6 +265,7 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     private fun gated(p: KitePlatform, delivered: () -> Provider<Boolean>): Provider<Boolean> =
         flowsTo(p).flatMap { selected -> if (selected) delivered() else providers.provider { false } }
 
+    /** Turned on for [p] when that platform, or the root, asked for a launch screen. */
     internal fun splashEnabledFor(p: KitePlatform): Provider<Boolean> =
         platformExtension(p).splashDetails.enabled.orElse(splash.enabled).orElse(false)
 
@@ -243,33 +284,19 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
             .orElse(splash.backgroundColor)
             .orElse(effectiveLogoBackgroundColorFor(p))
 
-    /** Dark resources are produced once a dark value exists, unless a platform declines. */
-    internal fun splashDarkEnabledFor(p: KitePlatform): Provider<Boolean> {
-        val declared = effectiveSplashDarkImageFor(p).map { true }
-            .orElse(effectiveSplashDarkColorFor(p).map { true })
-            .orElse(false)
-        return platformExtension(p).splashDetails.dark.enabled
-            .orElse(splash.dark.enabled)
-            .orElse(declared)
-    }
-
+    /** The dark image for [p]. Absent when none is set, or when `dark { enabled = false }` turns it off there. */
     internal fun effectiveSplashDarkImageFor(p: KitePlatform): Provider<org.gradle.api.file.RegularFile> =
-        platformExtension(p).splashDetails.dark.image.orElse(splash.dark.image)
+        whenSplashDark(p, platformExtension(p).splashDetails.dark.image.orElse(splash.dark.image))
 
+    /** The dark plate for [p], under the same rule as [effectiveSplashDarkImageFor]. */
     internal fun effectiveSplashDarkColorFor(p: KitePlatform): Provider<String> =
-        platformExtension(p).splashDetails.dark.backgroundColor.orElse(splash.dark.backgroundColor)
+        whenSplashDark(p, platformExtension(p).splashDetails.dark.backgroundColor.orElse(splash.dark.backgroundColor))
 
-    internal val effectiveSplashImage: Provider<org.gradle.api.file.RegularFile>
-        get() = effectiveSplashImageFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashColor: Provider<String>
-        get() = effectiveSplashColorFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashDarkImage: Provider<org.gradle.api.file.RegularFile>
-        get() = effectiveSplashDarkImageFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashDarkColor: Provider<String>
-        get() = effectiveSplashDarkColorFor(KitePlatform.ANDROID)
+    private fun <T : Any> whenSplashDark(p: KitePlatform, value: Provider<T>): Provider<T> =
+        platformExtension(p).splashDetails.dark.enabled
+            .orElse(splash.dark.enabled)
+            .orElse(true)
+            .flatMap { enabled -> if (enabled) value else providers.provider<T> { null } }
 
     internal val effectiveSplashAndroidTheme: Provider<String>
         get() = android.androidSplash.theme
@@ -446,7 +473,15 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
 
     /** [p] has art: its own foreground, or the shared one. */
     private fun logoDeclaredFor(p: KitePlatform): Provider<Boolean> =
-        effectiveLogoForegroundFor(p).map { true }.orElse(false)
+        declared(effectiveLogoForegroundFor(p))
+
+    /**
+     * True once [value] is set.
+     *
+     * A file property can hold the output of a task. Gradle refuses to map such a value before the
+     * task has run, but it can always say whether the value is there.
+     */
+    internal fun declared(value: Provider<*>): Provider<Boolean> = providers.provider { value.isPresent }
 
     /** The shared plate color, absent when the shared background is an image. */
     internal val rootLogoBackgroundColor: Provider<String>
@@ -454,7 +489,7 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
 
     /** Art was configured somewhere, which is what turns the topic on. */
     internal val logoDeclared: Provider<Boolean>
-        get() = logo.foreground.map { true }.orElse(false)
+        get() = declared(logo.foreground)
 
     // ------------------------------------------------------------------- Debug
 
@@ -576,11 +611,9 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal fun debugLogoDeclaredFor(p: KitePlatform): Provider<Boolean> {
         val corner = debugCornerFor(p) ?: return no()
         fun declared(scope: KiteLogoScope): Provider<Boolean> =
-            scope.foreground.map { true }
-                .orElse(scope.background.map { true })
-                .orElse(scope.foregroundScale.map { true })
-                .orElse(scope.overlay.map { true })
-                .orElse(false)
+            providers.provider {
+                listOf(scope.foreground, scope.background, scope.foregroundScale, scope.overlay).any { it.isPresent }
+            }
         return declared(corner.logoDetails).zip(declared(debug.logoDetails)) { a, b -> a || b }
     }
 
@@ -645,7 +678,6 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         action.execute(desktop)
     }
 
-    private fun <T : Any> objectsProvider(value: T): Provider<T> = providers.provider { value }
 
     /** Gradle's provider factory, injected for the constant providers above. */
     @get:javax.inject.Inject
@@ -704,6 +736,22 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     /** The app name as [platform] receives it, corner overrides applied. */
     override fun appNameFor(platform: KitePlatform): Provider<String> =
         effectiveAppNameFor(platform)
+
+    /** The version [platform] shows. See [KiteConfigValues.versionFor]. */
+    override fun versionFor(platform: KitePlatform): Provider<String> =
+        effectiveVersionFor(platform)
+
+    /** The locale tags of [platform]. See [KiteConfigValues.localesFor]. */
+    override fun localesFor(platform: KitePlatform): Provider<List<String>> =
+        canonicalLocalesFor(platform)
+
+    /** The Java release level of [platform]. See [KiteConfigValues.jvmTargetFor]. */
+    override fun jvmTargetFor(platform: KitePlatform): Provider<Int> =
+        effectiveJvmTargetFor(platform)
+
+    /** The JDK of [platform]. See [KiteConfigValues.jvmToolchainFor]. */
+    override fun jvmToolchainFor(platform: KitePlatform): Provider<Int> =
+        effectiveJvmToolchainFor(platform)
 
     /** The identifier the debug build of [platform] gets. See [KiteConfigValues.debugAppIdFor]. */
     override fun debugAppIdFor(platform: KitePlatform): Provider<String> =
@@ -841,6 +889,27 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal val effectiveSharedProjectPath: Provider<String>
         get() = modules.shared.orElse(detectedSharedProject)
 
+    /**
+     * Whether the launcher icons have a module to go to. The plugin sets it once every project
+     * is evaluated. Until then the answer is yes, so nothing is skipped on a guess.
+     */
+    internal abstract val androidAppFound: Property<Boolean>
+
+    /**
+     * Whether the iOS icons have a project to go to: the Xcode project or the asset catalog
+     * exists, or the build script named one of their paths.
+     */
+    internal val iosAppFound: Provider<Boolean>
+        get() = effectiveIosAppIconDirectory
+            .zip(defaultIosAppIconDirectory) { icons, default ->
+                icons != default || icons.asFile.parentFile.isDirectory
+            }
+            .zip(effectiveIosPbxproj) { found, project -> found || project.asFile.exists() }
+            .zip(effectiveIosPbxprojExplicit) { found, named -> found || named }
+            .zip(effectiveIosInfoPlistExplicit) { found, named -> found || named }
+
+    internal abstract val defaultIosAppIconDirectory: DirectoryProperty
+
     internal val effectiveComposeResources: Provider<org.gradle.api.file.Directory>
         get() = modules.composeResources
 
@@ -883,12 +952,12 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal fun effectiveVersionFor(p: KitePlatform): Provider<String> =
         platformExtension(p).version.orElse(version)
 
-    private fun effectiveRebuildFor(p: KitePlatform): Provider<Int> =
+    internal fun effectiveRebuildFor(p: KitePlatform): Provider<Int> =
         platformExtension(p).versionDetails.rebuild.orElse(versionScope.rebuild).orElse(0)
 
-    private fun effectiveSchemeFor(p: KitePlatform): Provider<VersionCodeScheme> =
-        platformExtension(p).versionDetails.schemeProp
-            .orElse(versionScope.schemeProp)
+    internal fun effectiveSchemeFor(p: KitePlatform): Provider<VersionCodeScheme> =
+        platformExtension(p).versionDetails.scheme
+            .orElse(versionScope.scheme)
             .orElse(VersionSchemes.DEFAULT)
 
     /** The build number [p] receives: its own exact value, otherwise the scheme's answer. */
@@ -972,25 +1041,20 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         fun declared(gate: Provider<Boolean>, value: Provider<*>): Provider<Boolean> =
             gate.zip(value.map { true }.orElse(false)) { reaches, exists -> reaches && exists }
 
-        return declared(appNameFlowsTo(KitePlatform.IOS), appName)
-            .zip(declared(versionFlowsTo(KitePlatform.IOS), version)) { name, version -> name || version }
-            .zip(ios.infoPlist.nonExemptEncryption.map { true }.orElse(false)) { a, b -> a || b }
-            .zip(ios.infoPlist.proMotion.map { true }.orElse(false)) { a, b -> a || b }
-            .zip(flowsTo(KitePlatform.IOS)) { needed, selected -> needed && selected }
+        val ios = KitePlatform.IOS
+        val version = declared(versionFlowsTo(ios), effectiveIosMarketingVersion)
+            .zip(declared(versionFlowsTo(ios), this.ios.versionDetails.buildNumber)) { name, build -> name || build }
+        val locales = localesFlowsTo(ios).zip(canonicalLocalesFor(ios)) { reaches, tags -> reaches && tags.isNotEmpty() }
+        return declared(appNameFlowsTo(ios), effectiveAppNameFor(ios))
+            .zip(version) { a, b -> a || b }
+            .zip(locales) { a, b -> a || b }
+            .zip(this.ios.infoPlist.nonExemptEncryption.map { true }.orElse(false)) { a, b -> a || b }
+            .zip(this.ios.infoPlist.proMotion.map { true }.orElse(false)) { a, b -> a || b }
+            .zip(flowsTo(ios)) { needed, selected -> needed && selected }
     }
 
     internal val effectiveIosTargets: Provider<List<String>>
-        get() = ios.xcodeTargetNames
-
-    /**
-     * Managed keys carry the value you declared.
-     *
-     * The root block is the source of truth for the keys KiteConfig owns, which
-     * is the whole point of the plugin. Every other key in the file is left
-     * alone.
-     */
-    internal val effectivePlistConflictPolicy: Provider<PlistConflictPolicy>
-        get() = objectsProvider(PlistConflictPolicy.REPLACE)
+        get() = ios.xcodeTargets
 
     internal val effectiveNonExemptEncryption: Provider<Boolean>
         get() = ios.infoPlist.nonExemptEncryption
@@ -1018,8 +1082,8 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
      * Whether Android installs the icon into its own source tree.
      *
      * Each installer asks about its own platform. Asking whether the topic is on
-     * *anywhere* is what let `logo { only(android) }` still write the iOS
-     * catalog, and excluding Android still write Android's.
+     * *anywhere* is what let a logo that stops at Android still write the iOS
+     * catalog, and one that leaves Android out still write Android's.
      */
     internal val effectiveAndroidLogoInstall: Provider<Boolean>
         get() = logoFlowsTo(KitePlatform.ANDROID)

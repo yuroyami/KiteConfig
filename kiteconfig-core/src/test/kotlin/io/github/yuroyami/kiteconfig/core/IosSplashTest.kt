@@ -204,23 +204,8 @@ class IosSplashTest {
     }
 
     @Test
-    fun `the default policy fails on a launch screen that points elsewhere`() {
+    fun `a merge replaces the differing entry and adds the missing ones`() {
         val result = mergeIosSplashLaunchScreen(plist(foreignLaunchScreen))
-
-        assertNull(result.text)
-        assertTrue(
-            result.errors.any { it.contains("$IOS_LAUNCH_SCREEN_KEY.$IOS_LAUNCH_SCREEN_COLOR_KEY") },
-            result.errors.toString(),
-        )
-        assertTrue(result.errors.any { it.contains("MyColor") }, result.errors.toString())
-    }
-
-    @Test
-    fun `REPLACE overwrites the differing entry and adds the missing ones`() {
-        val result = mergeIosSplashLaunchScreen(
-            plist(foreignLaunchScreen),
-            conflictPolicy = PlistConflictPolicy.REPLACE,
-        )
 
         assertNotNull(result.text, result.errors.toString())
         assertEquals(listOf("$IOS_LAUNCH_SCREEN_KEY.$IOS_LAUNCH_SCREEN_COLOR_KEY"), result.overwritten)
@@ -231,33 +216,42 @@ class IosSplashTest {
     }
 
     @Test
-    fun `KEEP warns and preserves the value the project already had`() {
-        val result = mergeIosSplashLaunchScreen(
-            plist(foreignLaunchScreen),
-            conflictPolicy = PlistConflictPolicy.KEEP,
-        )
-
-        assertTrue(result.errors.isEmpty(), result.errors.toString())
-        assertNotNull(result.text, result.warnings.toString())
-        assertTrue(result.warnings.any { it.contains("conflictPolicy=KEEP") }, result.warnings.toString())
-        val text = result.text!!
-        assertTrue(text.contains("<string>MyColor</string>"), text)
-        assertTrue(text.contains("<string>$IOS_SPLASH_IMAGESET</string>"), text)
-    }
-
-    @Test
-    fun `a launch screen that is not a dictionary follows the conflict policy`() {
+    fun `a launch screen that is not a dictionary is replaced`() {
         val body = "\t<key>$IOS_LAUNCH_SCREEN_KEY</key>\n\t<string>Legacy</string>"
 
-        val failed = mergeIosSplashLaunchScreen(plist(body))
-        assertNull(failed.text)
-        assertTrue(failed.errors.any { it.contains(IOS_LAUNCH_SCREEN_KEY) }, failed.errors.toString())
-
-        val replaced = mergeIosSplashLaunchScreen(plist(body), conflictPolicy = PlistConflictPolicy.REPLACE)
+        val replaced = mergeIosSplashLaunchScreen(plist(body))
         assertNotNull(replaced.text, replaced.errors.toString())
         val text = replaced.text!!
         assertFalse(text.contains("Legacy"), text)
         assertTrue(text.contains("<key>$IOS_LAUNCH_SCREEN_IMAGE_KEY</key>"), text)
+    }
+
+    @Test
+    fun `removing the launch screen gives back the plist that was there before`() {
+        listOf(
+            plist("$plainBody\n\t<key>$IOS_LAUNCH_SCREEN_KEY</key>\n\t<dict/>"),
+            plist("$plainBody\n\t<key>$IOS_LAUNCH_SCREEN_KEY</key>\n\t<dict>\n\t\t<key>UITabBar</key>\n\t\t<dict/>\n\t</dict>"),
+        ).forEach { original ->
+            val installed = mergeIosSplashLaunchScreen(original).text!!
+            val removed = removeIosSplashLaunchScreen(installed).text!!
+
+            // An empty dictionary stays in the file, whatever its spelling.
+            assertEquals(original.replace("<dict/>\n</dict>", "<dict>\n\t</dict>\n</dict>"), removed)
+            assertNull(removeIosSplashLaunchScreen(removed).text, "a second run changed the plist")
+        }
+    }
+
+    @Test
+    fun `a launch screen that names other assets is not touched`() {
+        assertNull(removeIosSplashLaunchScreen(plist(foreignLaunchScreen)).text)
+        val mixed = mergeIosSplashLaunchScreen(plist(foreignLaunchScreen)).text!!
+            .replace("<string>$IOS_SPLASH_IMAGESET</string>", "<string>MyArt</string>")
+
+        val removed = removeIosSplashLaunchScreen(mixed).text!!
+
+        assertFalse(removed.contains(IOS_SPLASH_COLORSET), removed)
+        assertTrue(removed.contains("<string>MyArt</string>"), removed)
+        assertTrue(removed.contains(IOS_LAUNCH_SCREEN_SAFE_AREA_KEY), removed)
     }
 
     @Test
@@ -285,7 +279,7 @@ class IosSplashTest {
         val result = mergeIosSplashLaunchScreen(plist(body))
 
         assertNull(result.text)
-        assertTrue(result.errors.any { it.contains("duplicate key") }, result.errors.toString())
+        assertTrue(result.errors.any { it.contains("duplicate root key") }, result.errors.toString())
     }
 
     // --- Installing into a real catalog -------------------------------------

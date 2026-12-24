@@ -24,11 +24,14 @@ class InstallScriptTest {
 
     private data class Run(val exitCode: Int, val output: String)
 
-    private fun install(version: String = "9.9.9"): Run {
+    private fun install(version: String = "9.9.9", path: String? = null): Run {
         val process = ProcessBuilder("bash", script.path, version)
             .directory(project)
             .redirectErrorStream(true)
-            .apply { environment()["KITECONFIG_PLUGIN_DIR"] = pluginModule.path }
+            .apply {
+                environment()["KITECONFIG_PLUGIN_DIR"] = pluginModule.path
+                if (path != null) environment()["PATH"] = path + File.pathSeparator + environment()["PATH"]
+            }
             .start()
         val output = process.inputStream.bufferedReader().readText()
         return Run(process.waitFor(), output)
@@ -140,5 +143,56 @@ class InstallScriptTest {
         val portal = publish.indexOf("./gradlew publishPlugins")
         val installed = publish.indexOf("\"${'$'}install\" \"${'$'}KITE_CONFIG_VERSION\" && ./kotlin test")
         assertTrue(portal in 0 until installed, "the publish workflow must test the installed release after the Plugin Portal step")
+    }
+
+    @Test
+    fun `a pre-release of the minimum toolchain is older than the minimum`() {
+        projectYaml()
+        val minimum = File(pluginModule, "minimum-toolchain.txt").readText().trim()
+        for (suffix in listOf("-rc1", "-dev-1")) {
+            wrapper(minimum + suffix)
+            val result = install()
+            assertNotEquals(0, result.exitCode, result.output)
+            assertTrue("This project uses $minimum$suffix" in result.output, result.output)
+            assertFalse(File(project, "kiteconfig").exists(), "nothing may be installed")
+        }
+        wrapper("99.0.0-rc1")
+        assertEquals(0, install().exitCode)
+    }
+
+    @Test
+    fun `a failed swap puts the earlier module back`() {
+        projectYaml()
+        wrapper("9.0.0")
+        val own = File(project, "kiteconfig/module.yaml").apply {
+            parentFile.mkdirs()
+            writeText("# Installed by install-kiteconfig.sh from KiteConfig 1.0.0.\n")
+        }
+        val bin = File(project, "bin").apply { mkdirs() }
+        File(bin, "mv").apply {
+            writeText("#!/usr/bin/env bash\ncase \"${'$'}1\" in kiteconfig.new.*) exit 1 ;; esac\nPATH=\"${'$'}{PATH#*:}\" exec mv \"${'$'}@\"\n")
+            setExecutable(true)
+        }
+
+        val result = install(path = bin.path)
+
+        assertNotEquals(0, result.exitCode, result.output)
+        assertTrue("The earlier ./kiteconfig is back in place" in result.output, result.output)
+        assertTrue("KiteConfig 1.0.0" in own.readText(), own.readText())
+        val leftovers = project.list()!!.filter { it.startsWith("kiteconfig.") }
+        assertTrue(leftovers.isEmpty(), leftovers.toString())
+    }
+
+    @Test
+    fun `a dangling link named kiteconfig is refused and nothing stays behind`() {
+        projectYaml()
+        wrapper("9.0.0")
+        java.nio.file.Files.createSymbolicLink(File(project, "kiteconfig").toPath(), File("nowhere").toPath())
+
+        val result = install()
+
+        assertNotEquals(0, result.exitCode, result.output)
+        assertTrue("this script did not install it" in result.output, result.output)
+        assertEquals(setOf("kiteconfig", "kotlin", "project.yaml"), project.list()!!.toSet())
     }
 }

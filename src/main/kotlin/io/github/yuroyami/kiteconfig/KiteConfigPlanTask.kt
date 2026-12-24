@@ -21,8 +21,8 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
  * together with the deterministic backup, ownership, recovery, and coordination
  * paths derived from them.
  *
- * A directory entry can hold dynamically discovered Swift files. [exactChanges]
- * exposes the available summaries without running an installer.
+ * The operations and the paths say what an apply may touch. The planned changes say
+ * what it would still change, so an applied project has none.
  *
  * ## The four read-only tasks
  *
@@ -34,8 +34,8 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
  * | `kitePlan` | what would the mutation tasks write? | no |
  *
  * None of the four writes to your source tree, and none of them needs `dryRun`.
- * Colour is added when a real terminal is attached; `NO_COLOR`, `TERM=dumb`, and
- * `--console=plain` each turn it off, and `-Pkiteconfig.color=true|false` forces it.
+ * Colour needs `--console=rich` or `-Pkiteconfig.color=true`, because the Gradle daemon
+ * cannot tell whether a terminal is attached. `NO_COLOR` and `TERM=dumb` turn it off.
  */
 @DisableCachingByDefault(because = "Reports current filesystem state and is intentionally always run.")
 internal abstract class KiteConfigPlanTask : DefaultTask() {
@@ -48,7 +48,6 @@ internal abstract class KiteConfigPlanTask : DefaultTask() {
         mutationPaths.convention(emptyList())
         selectedTargets.convention(emptyList())
         policies.convention(emptyMap())
-        exactChanges.convention(emptyList())
         notes.convention(emptyList())
         projectRootDir.convention(project.layout.projectDirectory)
     }
@@ -60,7 +59,8 @@ internal abstract class KiteConfigPlanTask : DefaultTask() {
     @get:Internal abstract val mutationPaths: ListProperty<String>
     @get:Internal abstract val selectedTargets: ListProperty<String>
     @get:Internal abstract val policies: MapProperty<String, String>
-    @get:Internal abstract val exactChanges: ListProperty<String>
+    /** What the pending changes are calculated from, when the task runs. */
+    @get:Internal abstract val pendingInputs: Property<KitePendingInputs>
     @get:Internal abstract val notes: ListProperty<String>
 
     @TaskAction
@@ -78,7 +78,7 @@ internal abstract class KiteConfigPlanTask : DefaultTask() {
         val resolvedTargets = resolved("selectedTargets", emptyList()) { selectedTargets.getOrElse(emptyList()) }
         val resolvedPaths = resolved("mutationPaths", emptyList()) { mutationPaths.getOrElse(emptyList()) }
         val resolvedPolicies = resolved("policies", emptyMap()) { policies.getOrElse(emptyMap()) }
-        val resolvedChanges = resolved("exactChanges", emptyList()) { exactChanges.getOrElse(emptyList()) }
+        val resolvedChanges = resolved("planned changes", null as List<String>?) { pendingInputs.orNull?.let(::pendingChanges) }
         val resolvedNotes = resolved("notes", emptyList()) { notes.getOrElse(emptyList()) }
 
         val console = KiteConfigConsole(colorEnabled.getOrElse(false))
@@ -109,7 +109,10 @@ internal abstract class KiteConfigPlanTask : DefaultTask() {
                     console = console,
                 ).forEach(::appendLine)
                 appendLine(section("Planned changes"))
-                values(resolvedChanges, "[not calculated]").forEach {
+                values(
+                    resolvedChanges ?: listOf("[not calculated, see the warning above]"),
+                    "[nothing to change]",
+                ).forEach {
                     appendLine(bullet(diagnosticSafeText(it), KiteConfigStyle.MUTED))
                 }
                 if (resolvedNotes.isNotEmpty()) {

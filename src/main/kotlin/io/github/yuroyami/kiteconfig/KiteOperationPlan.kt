@@ -1,9 +1,9 @@
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.BACKUP_SUFFIX
 import io.github.yuroyami.kiteconfig.core.iosSplashCatalogIdentity
 import io.github.yuroyami.kiteconfig.core.iosSplashManifestFile
 import io.github.yuroyami.kiteconfig.core.iosSplashOwnedPaths
+import io.github.yuroyami.kiteconfig.core.textBackupFile
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
 import java.io.File
@@ -63,7 +63,7 @@ internal object KiteOperationPlanner {
         KiteOperation.IOS_SHARED_MODULE -> ext.effectiveSyncIos
             .zip(ext.effectivePropagateSharedModule) { ios, rename -> ios && rename }
 
-        KiteOperation.IOS_APP_ICON -> ext.effectiveIosLogoInstall
+        KiteOperation.IOS_APP_ICON -> ext.effectiveIosLogoInstall.and(ext.iosAppFound)
         KiteOperation.IOS_SPLASH -> ext.effectiveIosSplash
 
         // Reconciliation runs when the feature is off but iOS is still selected,
@@ -72,7 +72,7 @@ internal object KiteOperationPlanner {
         KiteOperation.IOS_SPLASH_REMOVAL -> ext.effectiveSyncIos
             .zip(ext.effectiveIosSplash) { ios, splash -> ios && !splash }
 
-        KiteOperation.IOS_DEBUG_APP_ICON -> ext.debugLogoFlowsTo(KitePlatform.IOS)
+        KiteOperation.IOS_DEBUG_APP_ICON -> ext.debugLogoFlowsTo(KitePlatform.IOS).and(ext.iosAppFound)
 
         // The debug catalog is taken back out only while the release icon is still
         // managed. With no logo at all, Xcode's Debug setting still points at it.
@@ -80,13 +80,15 @@ internal object KiteOperationPlanner {
             .zip(ext.effectiveIosLogoInstall) { ios, releaseIcon -> ios && releaseIcon }
             .zip(ext.debugLogoFlowsTo(KitePlatform.IOS)) { managed, on -> managed && !on }
 
-        KiteOperation.ANDROID_LAUNCHER_ICON -> ext.effectiveAndroidLogoInstall
-        KiteOperation.ANDROID_LEGACY_ICONS -> ext.effectiveTakeOverLegacyIcons
+        KiteOperation.ANDROID_LAUNCHER_ICON -> ext.effectiveAndroidLogoInstall.and(ext.androidAppFound.orElse(true))
+        KiteOperation.ANDROID_LEGACY_ICONS -> ext.effectiveTakeOverLegacyIcons.and(ext.androidAppFound.orElse(true))
     }
+
+    private fun Provider<Boolean>.and(other: Provider<Boolean>): Provider<Boolean> = zip(other) { a, b -> a && b }
 
     /** Why [operation] is in the plan, phrased as the configuration that asked for it. */
     fun reason(operation: KiteOperation): String = when (operation) {
-        KiteOperation.IOS_PLIST -> "appName, version, or an ios { infoPlist } fact reaches iOS"
+        KiteOperation.IOS_PLIST -> "appName, version, locales, or an ios { infoPlist } fact reaches iOS"
         KiteOperation.IOS_PROJECT -> "iOS is a selected platform"
         KiteOperation.IOS_SHARED_MODULE -> "ios { renameSharedModule } was called"
         KiteOperation.IOS_APP_ICON -> "logo { foreground } reaches iOS"
@@ -123,7 +125,8 @@ internal object KiteOperationPlanner {
                 "dryRun" to ext.effectiveDryRun.get().toString(),
                 "autoApply.android" to ext.effectiveAutoApplyFor(KitePlatform.ANDROID).get().toString(),
                 "autoApply.ios" to ext.effectiveAutoApplyFor(KitePlatform.IOS).get().toString(),
-                "ios.plist.policy" to ext.effectivePlistConflictPolicy.get().name,
+                // Managed keys always get the declared value.
+                "ios.plist.policy" to "REPLACE",
                 "pbxprojScope" to if (ext.effectiveIosTargets.get().isEmpty()) {
                     "sole application target only"
                 } else {
@@ -163,19 +166,26 @@ internal object KiteOperationPlanner {
         val backups = ext.effectiveBackups.get()
         fun addTextTarget(file: File) {
             add(file.path)
-            if (backups) add(file.path + BACKUP_SUFFIX)
+            if (backups) add(textBackupFile(root.projectDir, file).path)
         }
 
         if (KiteOperation.IOS_PROJECT in operations) {
             addTextTarget(ext.effectiveIosPbxproj.get().asFile)
             add(root.layout.projectDirectory.file(".gradle/kiteconfig/rewrite.lock").asFile.path)
         }
-        if (KiteOperation.IOS_PLIST in operations) {
-            addTextTarget(ext.effectiveIosInfoPlist.get().asFile)
+        if (KiteOperation.IOS_PLIST in operations || KiteOperation.IOS_SPLASH in operations || KiteOperation.IOS_SPLASH_REMOVAL in operations) {
+            addTextTarget(
+                chooseIosInfoPlist(
+                    ext.effectiveIosInfoPlist.get().asFile,
+                    ext.effectiveIosInfoPlistExplicit.get(),
+                    ext.effectiveIosPbxproj.orNull?.asFile,
+                    ext.effectiveIosTargets.get(),
+                ).file,
+            )
         }
         if (KiteOperation.IOS_SPLASH in operations || KiteOperation.IOS_SPLASH_REMOVAL in operations) {
             val assets = ext.effectiveIosAppIconDirectory.get().asFile.parentFile
-            iosSplashOwnedPaths(assets, ext.effectiveSplashDarkImage.isPresent).forEach { add(it.path) }
+            iosSplashOwnedPaths(assets, ext.effectiveSplashDarkImageFor(KitePlatform.IOS).isPresent).forEach { add(it.path) }
             val identity = iosSplashCatalogIdentity(root.projectDir, assets)
             add(iosSplashManifestFile(assets, identity).path)
         }
@@ -207,7 +217,7 @@ internal object KiteOperationPlanner {
                 add(manifest.path + ".lock")
             }
         }
-        if (KiteOperation.ANDROID_LEGACY_ICONS in operations) {
+        if (backups && KiteOperation.ANDROID_LEGACY_ICONS in operations) {
             val recovery = root.projectDir.resolve(".kiteconfig/recovery/android-logo")
             add(recovery.path)
             add(recovery.resolve("removal-provenance.tsv").path)

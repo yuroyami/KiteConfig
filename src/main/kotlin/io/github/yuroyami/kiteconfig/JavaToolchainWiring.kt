@@ -13,6 +13,10 @@ import org.gradle.jvm.toolchain.JavaLanguageVersion
  * Kotlin plugin is missing or outside the supported versions.
  */
 internal object JavaToolchainWiring {
+    /** The JDK major version that [project] compiles with, when it has a toolchain. */
+    fun level(project: Project): Int? = project.extensions.findByType(JavaPluginExtension::class.java)
+        ?.toolchain?.languageVersion?.orNull?.asInt()
+
     /**
      * Selects the JDK that compiles this project and runs its host tests.
      *

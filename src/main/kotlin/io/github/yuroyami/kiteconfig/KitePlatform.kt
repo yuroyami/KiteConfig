@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteconfig
 
+import org.gradle.api.GradleException
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.SetProperty
 
@@ -34,11 +35,24 @@ public abstract class KiteFlowScope {
     internal abstract val skipped: SetProperty<KitePlatform>
     internal abstract val allowed: SetProperty<KitePlatform>
 
-    /** This fact does not flow to the given platforms. */
+    /** This fact does not flow to the given platforms. Without a platform it changes nothing. */
     public fun skip(vararg refs: KitePlatformRef): Unit = refs.forEach { skipped.add(it.platform) }
 
-    /** This fact flows only to the given platforms. */
-    public fun only(vararg refs: KitePlatformRef): Unit = refs.forEach { allowed.add(it.platform) }
+    /**
+     * This fact flows only to the given platforms.
+     *
+     * @throws GradleException without a platform, because a list that came out empty would
+     *   otherwise select every platform.
+     */
+    public fun only(vararg refs: KitePlatformRef) {
+        if (refs.isEmpty()) {
+            throw GradleException(
+                "kiteConfig { only() } needs at least one platform, for example only(android, ios). " +
+                    "Remove the call to select every platform.",
+            )
+        }
+        refs.forEach { allowed.add(it.platform) }
+    }
 
     internal fun flowsTo(p: KitePlatform): Provider<Boolean> =
         skipped.zip(allowed) { s, o -> p !in s && (o.isEmpty() || p in o) }

@@ -1,12 +1,14 @@
 package io.github.yuroyami.kiteconfig
 
 import io.github.yuroyami.kiteconfig.core.ANDROID_DENSITIES
+import io.github.yuroyami.kiteconfig.core.LARGEST_ANDROID_ICON
 import io.github.yuroyami.kiteconfig.core.LogoPngSnapshot
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.applyLogoOverlay
 import io.github.yuroyami.kiteconfig.core.diagnosticSafeText
 import io.github.yuroyami.kiteconfig.core.flattenOverWhite
 import io.github.yuroyami.kiteconfig.core.logoInputFingerprint
+import io.github.yuroyami.kiteconfig.core.logoInputFingerprintForFiles
 import io.github.yuroyami.kiteconfig.core.overlayFingerprintParameter
 import io.github.yuroyami.kiteconfig.core.parseLogoBackgroundColor
 import io.github.yuroyami.kiteconfig.core.readBoundedLogoPngSnapshot
@@ -20,8 +22,11 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 import java.awt.image.BufferedImage
@@ -43,18 +48,20 @@ import java.nio.file.attribute.BasicFileAttributes
  *
  * This is an installer into a user-owned Android source tree, so it is deliberately
  * non-cacheable and always performs its validation. A checksum ownership manifest
- * prevents overwriting or deleting user-authored files at generated paths.
+ * prevents overwriting or deleting user-authored files at generated paths. It still
+ * ends early, before it decodes or renders anything, when the receipt matches the art
+ * and every installed file matches the receipt.
  *
  * ## Safety rails on every source-writing task
  *
  * | Rail | Behaviour |
  * |---|---|
- * | Explicit only | never runs as part of an ordinary build; you invoke it by name |
+ * | Explicit only | runs when you invoke it by name. An ordinary build runs it only with `autoApply` on |
  * | Authorized | the matching DSL block must be configured, or the task is skipped |
  * | `-Pkiteconfig.dryRun=true` | reports what it would write **and remove**, changes nothing |
  * | `-Pkiteconfig.backups=true` | keeps a recovery copy before replacing anything (default) |
  * | Ownership | refuses to overwrite or delete a file it does not own |
- * | Atomic | staged then swapped, so an interrupted run leaves the tree intact |
+ * | Atomic per file | each file is replaced in one step. A failed run is rolled back, a killed run can be repeated |
  *
  * Both `-P` switches accept exactly `true` or `false`; anything else fails the
  * build rather than being read as `false`.
@@ -68,25 +75,31 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
         outputs.upToDateWhen { false }
         projectRootDir.convention(project.layout.projectDirectory)
         emitMonochrome.convention(false)
-        cleanupLegacyArtifacts.convention(false)
+        backup.convention(true)
         backupDir.convention(project.layout.projectDirectory.dir(".kiteconfig/recovery/android-logo"))
     }
 
-    /** Validated explicitly so configured-but-missing files receive actionable plugin diagnostics. */
-    @get:Internal
+    /**
+     * The art. Declared as inputs, so a task that makes the art runs first.
+     *
+     * [InputFiles] accepts a missing file, unlike InputFile. This task reports that itself, with the DSL name.
+     */
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val foregroundPng: RegularFileProperty
 
-    @get:Internal
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val backgroundPng: RegularFileProperty
 
-    @get:Internal
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val overlayPng: RegularFileProperty
 
     @get:[Input Optional] abstract val backgroundColorHex: Property<String>
     @get:Input abstract val safeZoneRatio: Property<Double>
     @get:Input abstract val emitMonochrome: Property<Boolean>
-    @get:Input abstract val cleanupLegacyArtifacts: Property<Boolean>
     @get:Internal abstract val dryRun: Property<Boolean>
+
+    /** Whether files that are taken over get copied to [backupDir] first. */
+    @get:Internal abstract val backup: Property<Boolean>
 
     /** False when no Android application module was selected or detected. */
     @get:Internal abstract val outputSinkApproved: Property<Boolean>
@@ -128,8 +141,8 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
             "Android logo output",
         )
         OwnedOutputSafety.requireInputOutsideOutput(fgFile, resDir, "logo { foreground }")
-        val fgSnapshot = decodeLogo(fgFile, "logo { foreground }")
-        val overlaySnapshot = overlayPng.asFile.orNull?.let { overlayFile ->
+        val overlayFile = overlayPng.asFile.orNull
+        if (overlayFile != null) {
             if (!overlayFile.exists()) {
                 throw GradleException(
                     "[kiteConfig] logo { overlay } points to a missing file: " +
@@ -138,164 +151,156 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
                 )
             }
             OwnedOutputSafety.requireInputOutsideOutput(overlayFile, resDir, "logo { overlay }")
-            decodeLogo(overlayFile, "logo { overlay }")
         }
-        val fg = overlaySnapshot?.let { applyLogoOverlay(fgSnapshot.image, it.image) } ?: fgSnapshot.image
-
-        val bgDescription: String
-        var bgSnapshot: LogoPngSnapshot? = null
-        val bg: BufferedImage = if (backgroundColorHex.isPresent) {
-            val hex = backgroundColorHex.get()
-            var color = parseLogoBackgroundColor(hex)
-            if (color.alpha < 255) {
-                logger.warn("[kiteConfig] The color $hex of logo { background } is semi-transparent, so it will be flattened over white to match the iOS icon.")
-                color = flattenOverWhite(color)
-            }
-            bgDescription = "color $hex"
-            // 432px matches xxxhdpi adaptive canvas; downscaled per density.
-            solidColorImage(432, color)
-        } else {
-            val bgFile = backgroundPng.asFile.orNull
-            if (bgFile == null) {
-                throw GradleException(
-                    "[kiteConfig] Android logo requires logo { background }. Set it to color(\"#RRGGBB\") or to image(file).",
-                )
-            }
-            if (!bgFile.exists()) {
-                throw GradleException(
-                    "[kiteConfig] logo { background } points to a missing file: " +
-                        "${displayProjectPath(projectRootDir.asFile.get(), bgFile)}. " +
-                        "Fix the path or set logo { background = color(\"#RRGGBB\") }.",
-                )
-            }
-            OwnedOutputSafety.requireInputOutsideOutput(bgFile, resDir, "logo { background }")
-            val decoded = decodeLogo(bgFile, "logo { background }")
-            bgSnapshot = decoded
-            if (decoded.image.width != decoded.image.height) {
-                logger.warn("[kiteConfig] logo { background } is not square (${decoded.image.width}×${decoded.image.height}), so it will be center-cropped to fill the canvas.")
-            }
-            bgDescription = bgFile.name
-            decoded.image
-        }
-
-        if (fg.width != fg.height) {
-            logger.warn("[kiteConfig] logo { foreground } is not square (${fg.width}×${fg.height}), so it will be letterboxed inside the safe zone, preserving aspect ratio.")
-        }
-        if (!fg.colorModel.hasAlpha()) {
-            logger.warn("[kiteConfig] logo { foreground } has no alpha channel, so it will fully cover the background. Use a PNG with transparency for proper layering.")
-        }
-        if (fg.width < 432) {
-            logger.warn("[kiteConfig] logo { foreground } is ${fg.width}px wide. Use ≥432px (the xxxhdpi adaptive size) to avoid upscaling artifacts.")
-        }
-
+        val configuredColor = backgroundColorHex.orNull
+        val bgFile = if (configuredColor == null) requireBackgroundFile(resDir) else null
         val ratio = validateLogoSafeZoneRatio(safeZoneRatio.get())
+        val monochrome = emitMonochrome.getOrElse(false)
         OwnedOutputSafety.requireSafePath(resDir, "Android resource output")
 
-        val templateCollisions = collidingTemplateIcons(resDir)
-        if (templateCollisions.isNotEmpty() && !cleanupLegacyArtifacts.get()) {
-            failOnTemplateCollisions(resDir, templateCollisions)
+        val fingerprintParameters = mapOf(
+            "emitMonochrome" to monochrome.toString(),
+            "safeZoneRatio" to ratio.toString(),
+        )
+        // Files under other names that hold, or would collide with, a launcher icon.
+        val takeoverFiles = LEGACY_RELATIVE_PATHS.map(resDir::resolve) + collidingTemplateIcons(resDir)
+        val manifest = resDir.parentFile.resolve(".kiteconfig/android-logo-owned-files-v1")
+
+        // Hashing the art is enough to see that nothing changed, so an ordinary build renders nothing.
+        val fileFingerprint = namingTheArt {
+            logoInputFingerprintForFiles(
+                rendererVersion = RENDERER_FINGERPRINT_VERSION,
+                foreground = fgFile,
+                background = bgFile,
+                backgroundColor = configuredColor,
+                parameters = fingerprintParameters,
+                overlay = overlayFile,
+            )
+        }
+        val expectedPaths = OUTPUT_RELATIVE_PATHS.filter { monochrome || !it.startsWith("mipmap-anydpi-v33/") }
+        if (
+            takeoverFiles.none(File::exists) && OwnedOutputSafety.isInstalled(
+                installationRoot = resDir,
+                manifestFile = manifest,
+                projectRoot = projectRootDir.asFile.get(),
+                owner = OWNER,
+                expectedRelativePaths = expectedPaths,
+                inputFingerprint = fileFingerprint,
+            )
+        ) {
+            logger.info("[kiteConfig] Android logo is up to date.")
+            return
+        }
+
+        val fgArt = decodeLogo(fgFile, "logo { foreground }")
+        val fgSnapshot = fgArt.snapshot
+        val overlaySnapshot = overlayFile?.let { decodeLogo(it, "logo { overlay }").snapshot }
+        val fg = overlaySnapshot?.let { applyLogoOverlay(fgSnapshot.image, it.image) } ?: fgSnapshot.image
+        val bgArt = bgFile?.let { decodeLogo(it, "logo { background }") }
+        val bgSnapshot = bgArt?.snapshot
+        val bg = bgSnapshot?.image ?: backgroundPlate(checkNotNull(configuredColor))
+
+        if (bgArt != null && bgArt.width != bgArt.height) {
+            logger.warn("[kiteConfig] logo { background } is not square (${bgArt.width}×${bgArt.height}), so it will be center-cropped to fill the canvas.")
+        }
+        if (fgArt.width != fgArt.height) {
+            logger.warn("[kiteConfig] logo { foreground } is not square (${fgArt.width}×${fgArt.height}), so it will be letterboxed inside the safe zone, preserving aspect ratio.")
+        }
+        if (!fgArt.hasAlpha) {
+            logger.warn("[kiteConfig] logo { foreground } has no alpha channel, so it will fully cover the background. Use a PNG with transparency for proper layering.")
+        }
+        if (fgArt.width < 432) {
+            logger.warn("[kiteConfig] logo { foreground } is ${fgArt.width}px wide. Use ≥432px (the xxxhdpi adaptive size) to avoid upscaling artifacts.")
         }
 
         val rendered = renderAndroidLauncherIcons(
             foreground = fg,
             background = bg,
             safeZoneRatio = ratio,
-            emitMonochrome = emitMonochrome.getOrElse(false),
+            emitMonochrome = monochrome,
         )
-        val configuredColor = backgroundColorHex.orNull
+        // Taken from the bytes that were rendered, in case a file changed after the check above.
         val inputFingerprint = logoInputFingerprint(
             rendererVersion = RENDERER_FINGERPRINT_VERSION,
             foregroundSha256 = fgSnapshot.sha256,
             backgroundSha256 = bgSnapshot?.sha256,
             backgroundColor = configuredColor,
-            parameters = mapOf(
-                "emitMonochrome" to emitMonochrome.getOrElse(false).toString(),
-                "safeZoneRatio" to ratio.toString(),
-            ) + overlayFingerprintParameter(overlaySnapshot?.sha256),
+            parameters = fingerprintParameters + overlayFingerprintParameter(overlaySnapshot?.sha256),
         )
 
-        // Built before the dry-run branch and reused by the transaction below, so the
-        // preview and the real run can never describe different operations. Listing
-        // only the writes used to hide the deletion half of what the user approves.
-        val takeoverFiles = if (cleanupLegacyArtifacts.get()) {
-            listOf(
-                resDir.resolve("drawable/ic_launcher.xml"),
-                resDir.resolve("values/ic_launcher_background.xml"),
-            ) + templateCollisions
-        } else {
-            emptyList()
-        }
-
+        val installer = LogoInstaller(
+            label = "Android logo",
+            installationRoot = resDir,
+            manifestFile = manifest,
+            backupRoot = backupDir.asFile.get().takeIf { backup.get() },
+            projectRoot = projectRootDir.asFile.get(),
+            owner = OWNER,
+            files = rendered,
+            inputFingerprint = inputFingerprint,
+            takeoverFiles = takeoverFiles,
+        )
         if (dry) {
-            rendered.keys.forEach { logger.lifecycle("[kiteConfig][dry-run] would write Android logo: $it") }
-            val projectRoot = projectRootDir.asFile.get().toPath()
-            takeoverFiles.filter(File::exists).forEach { file ->
-                logger.lifecycle(
-                    "[kiteConfig][dry-run] would take over Android logo (backed up, then removed): " +
-                        relativeDisplayPath(projectRoot, file.toPath()),
-                )
-            }
-            return
-        }
-
-        val manifest = resDir.parentFile.resolve(".kiteconfig/android-logo-owned-files-v1")
-        if (cleanupLegacyArtifacts.get()) {
-            val legacy = takeoverFiles
-            OwnedOutputSafety.replaceInstalledFilesWithBackup(
-                installationRoot = resDir,
-                manifestFile = manifest,
-                backupRoot = backupDir.asFile.get(),
-                projectRoot = projectRootDir.asFile.get(),
-                owner = "android-logo",
-                files = rendered,
-                inputFingerprint = inputFingerprint,
-                additionalTakeoverFiles = legacy,
-            )
+            installer.preview(logger)
+        } else if (installer.install()) {
+            logger.lifecycle("[kiteConfig] Android logo synced from ${fgFile.name} + ${bgFile?.name ?: "color $configuredColor"}.")
         } else {
-            OwnedOutputSafety.replaceInstalledFiles(
-                installationRoot = resDir,
-                manifestFile = manifest,
-                projectRoot = projectRootDir.asFile.get(),
-                owner = "android-logo",
-                files = rendered,
-                inputFingerprint = inputFingerprint,
-            )
+            logger.info("[kiteConfig] Android logo is up to date.")
         }
-
-        logger.lifecycle("[kiteConfig] Android logo synced from ${fgFile.name} + $bgDescription.")
     }
 
-    private fun decodeLogo(file: File, label: String): LogoPngSnapshot = try {
-        readBoundedLogoPngSnapshot(file, label)
+    private fun requireBackgroundFile(resDir: File): File {
+        val bgFile = backgroundPng.asFile.orNull
+            ?: throw GradleException(
+                "[kiteConfig] Android logo requires logo { background }. Set it to color(\"#RRGGBB\") or to image(file).",
+            )
+        if (!bgFile.exists()) {
+            throw GradleException(
+                "[kiteConfig] logo { background } points to a missing file: " +
+                    "${displayProjectPath(projectRootDir.asFile.get(), bgFile)}. " +
+                    "Fix the path or set logo { background = color(\"#RRGGBB\") }.",
+            )
+        }
+        OwnedOutputSafety.requireInputOutsideOutput(bgFile, resDir, "logo { background }")
+        return bgFile
+    }
+
+    private fun backgroundPlate(hex: String): BufferedImage {
+        var color = parseLogoBackgroundColor(hex)
+        if (color.alpha < 255) {
+            logger.warn("[kiteConfig] The color $hex of logo { background } is semi-transparent, so it will be flattened over white to match the iOS icon.")
+            color = flattenOverWhite(color)
+        }
+        // 432px matches xxxhdpi adaptive canvas; downscaled per density.
+        return solidColorImage(432, color)
+    }
+
+    /** One decoded file. The snapshot can hold a smaller image, so the facts of the file stay here for the messages. */
+    private class LogoArt(val width: Int, val height: Int, val hasAlpha: Boolean, val snapshot: LogoPngSnapshot)
+
+    private fun decodeLogo(file: File, label: String): LogoArt = namingTheArt {
+        val decoded = readBoundedLogoPngSnapshot(file, label)
+        LogoArt(
+            width = decoded.image.width,
+            height = decoded.image.height,
+            hasAlpha = decoded.image.colorModel.hasAlpha(),
+            snapshot = decoded.reducedFor(LARGEST_ANDROID_ICON),
+        )
+    }
+
+    /** The core names the bad file and the reason. Gradle should show that text and not a stack trace. */
+    private inline fun <T> namingTheArt(block: () -> T): T = try {
+        block()
     } catch (e: IllegalArgumentException) {
         throw GradleException("[kiteConfig] ${e.message}", e)
     }
 
-    /**
-     * Fail on template launcher icons that share a generated PNG's stem but a
-     * different extension (typically `ic_launcher.webp` from the Android Studio
-     * wizard). Two `ic_launcher.*` in one `mipmap-*` bucket is a duplicate
-     * resource → AAPT2 fails the merge, so the first logo sync would otherwise
-     * break the consumer's Android build with a cryptic error.
-     */
-    private fun failOnTemplateCollisions(resDir: File, collisions: List<File>) {
-        val displayed = collisions.take(MAX_DISPLAYED_COLLISIONS)
-        val omitted = collisions.size - displayed.size
-        throw GradleException(
-            "[kiteConfig] Found ${collisions.size} template launcher icon(s) that collide with the " +
-                    "generated PNGs (same name, different extension) and will fail the Android resource merge:\n" +
-                    displayed.joinToString("\n") {
-                        "    ${diagnosticSafeText(it.relativeToOrSelf(resDir).path)}"
-                    } +
-                    (if (omitted > 0) "\n    … and $omitted more" else "") +
-                    "\n  Back them up/remove them, or opt into logo { foreground } for a reversible migration."
-        )
-    }
-
     companion object {
-        internal const val RENDERER_FINGERPRINT_VERSION = "android-logo-renderer-v1"
+        internal const val RENDERER_FINGERPRINT_VERSION = "android-logo-renderer-v2"
         private const val MAX_RESOURCE_SCAN_ENTRIES = 10_000
-        private const val MAX_DISPLAYED_COLLISIONS = 20
+        private const val OWNER = "android-logo"
+
+        /** Launcher icon files that versions before the two-layer logo generated. */
+        internal val LEGACY_RELATIVE_PATHS = listOf("drawable/ic_launcher.xml", "values/ic_launcher_background.xml")
 
         /** Stems of every launcher icon the plugin generates (as PNG). */
         internal val LAUNCHER_STEMS = setOf(
@@ -305,8 +310,8 @@ internal abstract class SyncAndroidLogoTask : DefaultTask() {
         /**
          * Files under `mipmap-*` that share a launcher stem with a generated PNG but
          * carry a different extension (e.g. template `.webp`), so they'd collide in
-         * the resource merge. Pure/shared so both the sync warning and the cleanup
-         * task see the same set.
+         * the resource merge. Shared, so the sync task and the cleanup task see the
+         * same set.
          */
         internal fun collidingTemplateIcons(
             resDir: File,

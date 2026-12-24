@@ -23,7 +23,7 @@ fail() {
 [ -f project.yaml ] || fail "Run this script in the folder that holds project.yaml."
 
 # Replace only a folder that this script installed before. The script writes this header line.
-if [ -e kiteconfig ] && ! head -n 1 kiteconfig/module.yaml 2>/dev/null | grep -q "^# Installed by install-kiteconfig.sh"; then
+if { [ -e kiteconfig ] || [ -L kiteconfig ]; } && ! head -n 1 kiteconfig/module.yaml 2>/dev/null | grep -q "^# Installed by install-kiteconfig.sh"; then
   fail "./kiteconfig exists and this script did not install it. Move it, then run the script again."
 fi
 
@@ -38,7 +38,22 @@ version="${version#v}"
   fail "\"$version\" is not a KiteConfig version, such as 3.0.0."
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+staged="kiteconfig.new.$$"
+retired="kiteconfig.old.$$"
+# Runs on every exit. When the swap at the end stopped halfway, it puts the old folder back.
+cleanup() {
+  if { [ -e "$retired" ] || [ -L "$retired" ]; } && [ ! -e kiteconfig ] && [ ! -L kiteconfig ]; then
+    if mv "$retired" kiteconfig; then
+      echo "The install did not finish. The earlier ./kiteconfig is back in place." >&2
+    else
+      echo "The install did not finish. The earlier plugin module is in ./$retired. Rename it to ./kiteconfig." >&2
+    fi
+  fi
+  rm -rf "$tmp" "$staged"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 module="$tmp/kiteconfig"
 
 if [ -n "${KITECONFIG_PLUGIN_DIR:-}" ]; then
@@ -50,6 +65,17 @@ else
   mv "$tmp/KiteConfig-$version/toolchain/kiteconfig" "$module"
 fi
 rm -rf "$module/build" "$module/test" "$module/testResources"
+
+# Succeeds when version $1 is older than version $2. A pre-release (0.15.0-rc1) is older than
+# its release (0.15.0). `sort -V` alone puts it after the release.
+is_older() {
+  local left="${1%%[-+]*}" right="${2%%[-+]*}"
+  if [ "$left" = "$right" ]; then
+    [[ "$1" == *-* && "$2" != *-* ]]
+    return
+  fi
+  [ "$(printf '%s\n%s\n' "$left" "$right" | sort -V | head -n 1)" = "$left" ]
+}
 
 # The plugin module names the oldest Kotlin Toolchain that it is tested with.
 # Compare it with the wrapper of this project before anything is replaced.
@@ -64,7 +90,7 @@ if [ -f "$module/minimum-toolchain.txt" ]; then
   done
   if [ -z "$wrapper" ]; then
     echo "Could not read the Kotlin Toolchain version of this project. KiteConfig $version needs $minimum or newer."
-  elif [ "$(printf '%s\n%s\n' "$minimum" "$wrapper" | sort -V | head -n 1)" != "$minimum" ]; then
+  elif is_older "$wrapper" "$minimum"; then
     fail "KiteConfig $version needs Kotlin Toolchain $minimum or newer. This project uses $wrapper. Run ./kotlin update, or install an older KiteConfig version. Nothing was changed."
   fi
 fi
@@ -106,11 +132,9 @@ fi
 mv "$tmp/module.yaml" "$module/module.yaml"
 
 # Build the new folder next to the old one, then swap. A failed copy leaves the old folder in place.
-staged="kiteconfig.new.$$"
-retired="kiteconfig.old.$$"
 rm -rf "$staged"
-cp -R "$module" "$staged" || { rm -rf "$staged"; fail "Could not copy the plugin module. Nothing was changed."; }
-if [ -e kiteconfig ]; then
+cp -R "$module" "$staged" || { fail "Could not copy the plugin module. Nothing was changed."; }
+if [ -e kiteconfig ] || [ -L kiteconfig ]; then
   mv kiteconfig "$retired"
 fi
 mv "$staged" kiteconfig

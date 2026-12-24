@@ -13,7 +13,7 @@ internal val KOTLIN_HARD_KEYWORDS = setOf(
 
 /**
  * Why [pkg] is unusable as the generated worker's Kotlin package, or null if it is
- * fine. Rejects non-identifier shapes and hard-keyword segments. Either would make
+ * fine. Rejects non-identifier shapes, reserved segments and the `kotlin` package. Each would make
  * the generated `KiteConfigIoWorker.kt` fail to compile with a confusing error far from
  * its cause. Returned as a sentence fragment the caller prefixes with the DSL path.
  */
@@ -30,8 +30,12 @@ public fun invalidWorkerPackageReason(pkg: String): String? {
         return "segment \"$keyword\" is a Kotlin hard keyword, so the generated file would not compile. " +
             "Rename that segment (e.g. \"${keyword}_\")."
     }
-    if (pkg.split('.').any { it == "_" }) {
-        return "contains the reserved underscore-only segment \"_\", so the generated file would not compile."
+    val underscores = pkg.split('.').firstOrNull { segment -> segment.all { it == '_' } }
+    if (underscores != null) {
+        return "contains the reserved underscore-only segment \"$underscores\", so the generated file would not compile."
+    }
+    if (pkg.substringBefore('.') == "kotlin") {
+        return "starts with \"kotlin\", which only the Kotlin standard library may use. Pick a package of your own."
     }
     return null
 }

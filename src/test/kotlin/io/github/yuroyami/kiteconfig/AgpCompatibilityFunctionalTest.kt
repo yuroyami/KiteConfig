@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteconfig
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -24,6 +25,11 @@ import javax.imageio.ImageIO
  */
 @Tag("agp-compatibility")
 class AgpCompatibilityFunctionalTest {
+
+    private companion object {
+        /** What AGP 9 needs to take the classic library plugin in a Kotlin Multiplatform module. */
+        const val CLASSIC_KMP_PROPERTIES = "android.newDsl=false\nandroid.builtInKotlin=false\n"
+    }
 
     @TempDir
     lateinit var projectDir: File
@@ -1141,6 +1147,280 @@ class AgpCompatibilityFunctionalTest {
     }
 
 
+    /**
+     * Configures one `:app` module and nothing else, so no Android SDK is needed.
+     *
+     * [assertions] is Groovy that runs when every project is configured. It sees the Android
+     * extension as `androidExt` and its default config as `dc`.
+     */
+    private fun appRunner(
+        agpVersion: String,
+        kiteConfig: String,
+        appAndroid: String = "",
+        appScript: String = "",
+        assertions: String = "",
+        rootPlugins: String = "id 'com.android.application' version '$agpVersion' apply false",
+        appPlugins: String = "id 'com.android.application'",
+        gradleProperties: String = "",
+    ): GradleRunner {
+        publishPluginFixture()
+        write(
+            "settings.gradle",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri(file('plugin-repository')) }
+                    google()
+                    mavenCentral()
+                    gradlePluginPortal()
+                }
+            }
+            dependencyResolutionManagement {
+                repositories {
+                    google()
+                    mavenCentral()
+                }
+            }
+            rootProject.name = 'app-fixture'
+            include ':app'
+            """.trimIndent(),
+        )
+        write("gradle.properties", gradleProperties)
+        write(
+            "build.gradle",
+            "plugins {\n$rootPlugins\nid 'io.github.yuroyami.kiteconfig' version 'test-fixture'\n}\n" +
+                "kiteConfig {\n${kiteConfig.trimIndent()}\n}\n",
+        )
+        write(
+            "app/build.gradle",
+            "plugins {\n$appPlugins\n}\n${appScript.trimIndent()}\n" +
+                "android {\nnamespace = 'fixture.app'\ncompileSdk = 36\n${appAndroid.trimIndent()}\n}\n" +
+                "gradle.projectsEvaluated {\nproject.with {\n" +
+                "def androidExt = project.extensions.getByName('android')\ndef dc = androidExt.defaultConfig\n" +
+                "${assertions.trimIndent()}\nprintln 'APP_FIXTURE_OK'\n}\n}\n",
+        )
+        write("app/src/main/AndroidManifest.xml", "<manifest/>")
+        System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }?.let { sdkDir ->
+            write("local.properties", "sdk.dir=${sdkDir.replace("\\", "\\\\")}")
+        }
+        return GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withGradleVersion(if (agpVersion.startsWith("8.")) "8.9" else "9.9.3")
+            .withArguments("--stacktrace", "help")
+    }
+
+    @Test
+    fun `an identifier of the android block alone reaches the app on both adapters`() {
+        listOf("8.5.2", "9.5.3").forEach { agpVersion ->
+            val result = appRunner(
+                agpVersion = agpVersion,
+                kiteConfig = "android { appId = 'dev.only.android' }",
+                assertions = "assert dc.applicationId == 'dev.only.android' : dc.applicationId",
+            ).build()
+            assertTrue(result.output.contains("APP_FIXTURE_OK"), result.output)
+        }
+    }
+
+    /** Only the Android plugin in the root plugins block is visible to KiteConfig. */
+    @Test
+    fun `an Android value that cannot be applied stops the build`() {
+        val values = listOf(
+            "android { appName = 'Droid' }",
+            "android { appId = 'dev.only.android' }",
+            "appId = 'dev.only.android'\nandroid { debug { appId { suffix = '.debug' } } }",
+            "splash { enabled = true }",
+        )
+        values.forEach { value ->
+            val failure = appRunner(
+                agpVersion = "9.5.3",
+                kiteConfig = value,
+                rootPlugins = "",
+                appPlugins = "id 'com.android.application' version '9.5.3'",
+            ).buildAndFail()
+            assertTrue(failure.output.contains("isolated in a sibling classloader"), "$value\n${failure.output}")
+        }
+    }
+
+    /** The replaced NDK is named. A module that relies on a default or a toolchain declares nothing. */
+    @Test
+    fun `a replaced NDK is reported and a default is not on both adapters`() {
+        val model = "android { ndk = '27.1.12297006'\njvm { target = 17 } }"
+        listOf("8.5.2", "9.5.3").forEach { agpVersion ->
+            val declared = appRunner(agpVersion, model, appAndroid = "ndkVersion = '25.1.8937393'").build()
+            assertTrue("replaces: ndkVersion 25.1.8937393 -> 27.1.12297006. Delete" in declared.output, declared.output)
+
+            val plain = appRunner(
+                agpVersion,
+                model,
+                appScript = "java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }",
+                assertions = "assert androidExt.ndkVersion == '27.1.12297006'",
+            ).build()
+            assertFalse("declares values" in plain.output, plain.output)
+        }
+    }
+
+    @Test
+    fun `a product flavor that wins over the model is reported on both adapters`() {
+        listOf("8.5.2", "9.5.3").forEach { agpVersion ->
+            val output = appRunner(
+                agpVersion,
+                "version = '2.0.0'\nappId = 'com.example.app'",
+                appAndroid = """
+                    flavorDimensions = ['tier']
+                    productFlavors {
+                        free { dimension = 'tier'; versionCode = 7; versionName = 'flavor' }
+                        paid { dimension = 'tier'; applicationId = 'module.paid' }
+                        same { dimension = 'tier'; versionName = '2.0.0' }
+                    }
+                """.trimIndent(),
+            ).build().output
+            assertTrue("free.versionName flavor instead of 2.0.0" in output, output)
+            assertTrue("free.versionCode 7 instead of 1002000000" in output, output)
+            assertTrue("paid.applicationId module.paid instead of com.example.app" in output, output)
+            assertFalse("same.versionName" in output, output)
+        }
+    }
+
+    @Test
+    fun `the minor SDK level is kept, set and reported`() {
+        val minor = "compileSdk { version = release(36) { minorApiLevel = 1 } }"
+        fun check(model: String, declared: String, expected: String): String = appRunner(
+            "9.5.3",
+            "android { $model }",
+            appAndroid = declared,
+            assertions = "assert [androidExt.compileSdk, androidExt.compileSdkMinor] == $expected : " +
+                "[androidExt.compileSdk, androidExt.compileSdkMinor]",
+        ).build().output
+
+        assertFalse("declares values" in check("compileSdk = 36", minor, "[36, 1]"))
+        check("compileSdk = 36\ncompileSdkMinor = 1", "", "[36, 1]")
+        val lowered = check("compileSdk = 35", minor, "[35, null]")
+        assertTrue("compileSdk 36.1 -> 35" in lowered, lowered)
+
+        val refused = appRunner("8.5.2", "android { compileSdk = 36\ncompileSdkMinor = 1 }").buildAndFail()
+        assertTrue("needs Android Gradle plugin 9" in refused.output, refused.output)
+    }
+
+    /** Built-in Kotlin applies no Kotlin plugin id. */
+    @Test
+    fun `built-in Kotlin gets the level that Java gets`() {
+        listOf("9.0.1", "9.5.3").forEach { agpVersion ->
+            val result = appRunner(
+                agpVersion,
+                "android { jvm { target = 17 } }",
+                appAndroid = """
+                    compileOptions {
+                        sourceCompatibility = JavaVersion.VERSION_11
+                        targetCompatibility = JavaVersion.VERSION_11
+                    }
+                """.trimIndent(),
+                appScript = "kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11 } }",
+                assertions = """
+                    def kotlinTasks = project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).toList()
+                    assert !kotlinTasks.isEmpty()
+                    kotlinTasks.each { assert it.compilerOptions.jvmTarget.get().target == '17' : it.name }
+                    project.tasks.withType(JavaCompile).each { assert it.targetCompatibility == '17' : it.name }
+                """.trimIndent(),
+            ).build()
+            assertTrue("APP_FIXTURE_OK" in result.output, result.output)
+            assertTrue("kotlin jvmTarget 11 -> 17" in result.output, result.output)
+        }
+    }
+
+    /** The Android plugin is applied before the kiteConfig block of the same script runs. */
+    @Test
+    fun `ignoreVersionGuards reaches an application in the root project`() {
+        publishPluginFixture()
+        write(
+            "settings.gradle",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri(file('plugin-repository')) }
+                    google()
+                    mavenCentral()
+                    gradlePluginPortal()
+                }
+            }
+            dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+            rootProject.name = 'root-app-fixture'
+            """.trimIndent(),
+        )
+        write(
+            "build.gradle",
+            """
+            plugins {
+                id 'com.android.application' version '8.4.2'
+                id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
+            }
+            android {
+                namespace = 'fixture.app'
+                compileSdk = 34
+            }
+            kiteConfig {
+                ignoreVersionGuards = true
+                appId = 'dev.root.app'
+                version = '2.0.0'
+            }
+            gradle.projectsEvaluated {
+                def dc = android.defaultConfig
+                assert dc.applicationId == 'dev.root.app' : dc.applicationId
+                assert dc.versionName == '2.0.0' : dc.versionName
+                println 'ROOT_APP_OK'
+            }
+            """.trimIndent(),
+        )
+        write("src/main/AndroidManifest.xml", "<manifest/>")
+        System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }?.let { sdkDir ->
+            write("local.properties", "sdk.dir=${sdkDir.replace("\\", "\\\\")}")
+        }
+        val result = GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withGradleVersion("8.9")
+            .withArguments("--stacktrace", "help")
+            .build()
+        assertTrue("ROOT_APP_OK" in result.output, result.output)
+    }
+
+    /** Android's level and toolchain are its own. The JVM targets of the module do not take them over. */
+    @Test
+    fun `an Android level leaves the JVM targets of a shared module alone`() {
+        val result = appRunner(
+            agpVersion = "9.5.3",
+            kiteConfig = "android { jvm { target = 11 } }",
+            rootPlugins = "id 'org.jetbrains.kotlin.multiplatform' version '2.5.0' apply false\n" +
+                "id 'com.android.library' version '9.5.3' apply false",
+            appPlugins = "id 'org.jetbrains.kotlin.multiplatform'\nid 'com.android.library'",
+            gradleProperties = CLASSIC_KMP_PROPERTIES,
+            appScript = "kotlin { androidTarget(); jvm('desktop') }",
+            assertions = """
+                def own = JavaVersion.current().majorVersion
+                def level = { name -> project.tasks.getByName(name).compilerOptions.jvmTarget.get().target }
+                assert level('compileKotlinDesktop') == own : level('compileKotlinDesktop')
+                assert project.tasks.getByName('compileDesktopMainJava').targetCompatibility == own
+                assert level('compileDebugKotlinAndroid') == '11' : level('compileDebugKotlinAndroid')
+                assert project.tasks.getByName('compileDebugJavaWithJavac').targetCompatibility == '11'
+            """.trimIndent(),
+        ).build()
+        assertTrue("APP_FIXTURE_OK" in result.output, result.output)
+    }
+
+    @Test
+    fun `a shared module with the classic library plugin takes the newer toolchain`() {
+        val result = appRunner(
+            agpVersion = "9.5.3",
+            kiteConfig = "android { jvm { target = 17; toolchain = 21 } }\ndesktop { jvm { target = 25; toolchain = 25 } }",
+            rootPlugins = "id 'org.jetbrains.kotlin.multiplatform' version '2.5.0' apply false\n" +
+                "id 'com.android.library' version '9.5.3' apply false",
+            appPlugins = "id 'org.jetbrains.kotlin.multiplatform'\nid 'com.android.library'",
+            gradleProperties = CLASSIC_KMP_PROPERTIES,
+            appScript = "kotlin { androidTarget(); jvm('desktop') }",
+            assertions = "def java = project.extensions.getByType(JavaPluginExtension).toolchain.languageVersion.get().asInt()\n" +
+                "assert java == 25 : java",
+        ).build()
+        assertTrue("APP_FIXTURE_OK" in result.output, result.output)
+    }
+
     private fun writeKgpBuildConfigFixture(kgpVersion: String = "2.4.0") {
         publishPluginFixture()
         write(
@@ -1475,7 +1755,8 @@ class AgpCompatibilityFunctionalTest {
             result.output.contains(
                 ":app declares values the single source of truth replaces: " +
                     "applicationId fixture.before -> dev.matrix.ssot, versionName 0.1.0 -> 2.3.4, " +
-                    "versionCode 1 -> 1002003040, compileSdk 34 -> 35, minSdk 21 -> 24, targetSdk 34 -> 35",
+                    "versionCode 1 -> 1002003040, manifestPlaceholders.appName Before -> Matrix App, " +
+                    "compileSdk 34 -> 35, minSdk 21 -> 24, targetSdk 34 -> 35",
             ),
             result.output,
         )

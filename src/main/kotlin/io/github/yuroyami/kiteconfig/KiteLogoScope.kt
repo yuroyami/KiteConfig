@@ -96,6 +96,12 @@ public abstract class KiteLogoScope {
      */
     public abstract val overlay: RegularFileProperty
 
+    /**
+     * Sets [foregroundScale] from any number. A decimal in a Groovy script is a `BigDecimal`,
+     * which the property does not take: write `foregroundScale 0.75` there.
+     */
+    public fun foregroundScale(scale: Number): Unit = foregroundScale.set(scale.toDouble())
+
     /** Deliver the icon to this platform. Default: on once [foreground] is set. */
     public abstract val enabled: Property<Boolean>
 
@@ -118,7 +124,10 @@ public abstract class KiteLogoScope {
 @KiteDsl
 public abstract class KiteDesktopLogoScope : KiteLogoScope() {
 
-    /** Round the generated macOS icon. Default: `true`, the macOS style. */
+    /**
+     * Round the generated macOS icon, and leave the transparent border that other macOS
+     * icons have. Default: `true`, the macOS style. `false` keeps your art on the whole canvas.
+     */
     public abstract val roundMac: Property<Boolean>
 }
 

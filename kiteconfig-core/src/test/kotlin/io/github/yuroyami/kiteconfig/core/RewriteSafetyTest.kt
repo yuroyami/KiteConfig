@@ -15,16 +15,34 @@ class RewriteSafetyTest {
 
     private val log = RecordingLog()
 
+    /** Plans and applies one new content for [file], and returns how many files were written. */
+    private fun rewrite(
+        dir: File,
+        file: File,
+        content: String,
+        backup: Boolean = false,
+        beforeMutation: (Int, java.nio.file.Path) -> Unit = { _, _ -> },
+    ): Int = applyTextRewritePlan(
+        dir,
+        listOfNotNull(planTextChange(dir, file, content, "x")),
+        backup = backup,
+        dryRun = false,
+        logger = log,
+        beforeMutation = beforeMutation,
+    ).written
+
+    private fun hiddenFiles(dir: File) = dir.listFiles().orEmpty().filter { it.name.endsWith(".tmp") }
+
     // --- F4: backup is write-once. The earliest pristine copy survives later
     // (possibly already-modified) writes. -------------------------------------
     @Test
     fun `backup is write-once and keeps the first pristine copy`(@TempDir dir: File) {
         val f = File(dir, "project.pbxproj").apply { writeText("ORIGINAL") }
 
-        writeTextSafely(f, "EDIT1", backup = true, dryRun = false, logger = log, label = "x")
-        writeTextSafely(f, "EDIT2", backup = true, dryRun = false, logger = log, label = "x")
+        rewrite(dir, f, "EDIT1", backup = true)
+        rewrite(dir, f, "EDIT2", backup = true)
 
-        assertEquals("ORIGINAL", File(f.path + BACKUP_SUFFIX).readText())
+        assertEquals("ORIGINAL", textBackupFile(dir, f).readText())
         assertEquals("EDIT2", f.readText())
     }
 
@@ -32,20 +50,40 @@ class RewriteSafetyTest {
     // stray temp behind. ------------------------------------------------------
     @Test
     fun `atomic write replaces content and leaves no temp file`(@TempDir dir: File) {
-        val f = File(dir, "a.txt")
-        writeTextSafely(f, "hello", backup = false, dryRun = false, logger = log, label = "x")
+        val created = File(dir, "a.txt")
+        val replaced = File(dir, "b.txt").apply { writeText("old") }
+        rewrite(dir, created, "hello")
+        rewrite(dir, replaced, "hello")
 
-        assertEquals("hello", f.readText())
-        assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") }, dir.listFiles()!!.joinToString())
+        assertEquals("hello", created.readText())
+        assertEquals("hello", replaced.readText())
+        assertTrue(hiddenFiles(dir).isEmpty(), dir.listFiles()!!.joinToString())
     }
 
     @Test
     fun `identical content is a no-op and writes no backup`(@TempDir dir: File) {
         val f = File(dir, "a.txt").apply { writeText("same") }
-        val wrote = writeTextSafely(f, "same", backup = true, dryRun = false, logger = log, label = "x")
 
-        assertEquals(false, wrote)
-        assertTrue(!File(f.path + BACKUP_SUFFIX).exists())
+        assertEquals(0, rewrite(dir, f, "same", backup = true))
+        assertTrue(!textBackupFile(dir, f).exists())
+    }
+
+    // The app folder of a new Xcode project belongs to the target as a whole, so a backup
+    // in it could end up in the app.
+    @Test
+    fun `a new backup goes to the recovery folder and an older one stays the only one`(@TempDir dir: File) {
+        val app = File(dir, "iosApp").apply { mkdirs() }
+        val fresh = File(app, "Info.plist").apply { writeText("first") }
+        val known = File(app, "project.pbxproj").apply { writeText("second") }
+        val olderBackup = File(known.path + BACKUP_SUFFIX).apply { writeText("first") }
+
+        rewrite(dir, fresh, "changed", backup = true)
+        rewrite(dir, known, "changed", backup = true)
+
+        assertEquals("first", File(dir, ".kiteconfig/recovery/text/iosApp/Info.plist$BACKUP_SUFFIX").readText())
+        assertEquals(setOf("Info.plist", "project.pbxproj", olderBackup.name), app.list()!!.toSet())
+        assertEquals("first", olderBackup.readText())
+        assertEquals(olderBackup, textBackupFile(dir, known))
     }
 
     @Test
@@ -91,8 +129,8 @@ class RewriteSafetyTest {
         assertEquals(2, result.written)
         assertEquals("ONE", first.readText())
         assertEquals("TWO", second.readText())
-        assertEquals("one", File(first.path + BACKUP_SUFFIX).readText())
-        assertEquals("two", File(second.path + BACKUP_SUFFIX).readText())
+        assertEquals("one", textBackupFile(dir, first).readText())
+        assertEquals("two", textBackupFile(dir, second).readText())
     }
 
     // Two Gradle tasks of one build can commit at the same time on two threads of the daemon.
@@ -142,7 +180,7 @@ class RewriteSafetyTest {
         val result = applyTextRewritePlan(dir, plan, backup = true, dryRun = true, logger = log)
         assertTrue(result.dryRun)
         assertEquals("old", file.readText())
-        assertTrue(!File(file.path + BACKUP_SUFFIX).exists())
+        assertTrue(!textBackupFile(dir, file).exists())
     }
 
     @Test
@@ -158,6 +196,61 @@ class RewriteSafetyTest {
         assertTrue(preview.contains("\\u001b[31m"), preview)
         assertTrue(!preview.contains('\u001B'), preview)
         assertTrue(!preview.contains("n".repeat(600)), preview)
+    }
+
+    // The preview printed one block from the first to the last change, cut after 40 lines.
+    @Test
+    fun `diff preview shows every changed line of edits far apart and nothing else`(@TempDir dir: File) {
+        val old = (1..200).map { "line $it" }.toMutableList()
+        old[19] = "MARKETING_VERSION = 1;"
+        old[149] = "PRODUCT_BUNDLE_IDENTIFIER = a;"
+        val new = old.toMutableList()
+        new[19] = "MARKETING_VERSION = 2;"
+        new[149] = "PRODUCT_BUNDLE_IDENTIFIER = b;"
+        new.add(100, "inserted")
+
+        val changed = renderUnifiedDiff(dir.resolve("project.pbxproj"), old.joinToString("\n"), new.joinToString("\n"))
+            .lines().drop(2).filter { it.startsWith("-") || it.startsWith("+") }
+
+        assertEquals(
+            listOf(
+                "-MARKETING_VERSION = 1;", "+MARKETING_VERSION = 2;", "+inserted",
+                "-PRODUCT_BUNDLE_IDENTIFIER = a;", "+PRODUCT_BUNDLE_IDENTIFIER = b;",
+            ),
+            changed,
+        )
+    }
+
+    @Test
+    fun `diff preview matches a reference on random edits`(@TempDir dir: File) {
+        val random = java.util.Random(7)
+        repeat(300) {
+            val old = List(random.nextInt(12)) { "abc"[random.nextInt(3)].toString() }
+            val new = List(random.nextInt(12)) { "abc"[random.nextInt(3)].toString() }
+            val body = renderUnifiedDiff(dir, old.joinToString("\n"), new.joinToString("\n")).lines().drop(2)
+                .filterNot { it.startsWith("@@") }
+            val a = old.joinToString("\n").split("\n")
+            val b = new.joinToString("\n").split("\n")
+            // Longest common subsequence, the slow way.
+            val lcs = Array(a.size + 1) { IntArray(b.size + 1) }
+            for (i in a.indices) for (j in b.indices) {
+                lcs[i + 1][j + 1] = if (a[i] == b[j]) lcs[i][j] + 1 else maxOf(lcs[i][j + 1], lcs[i + 1][j])
+            }
+            val shared = lcs[a.size][b.size]
+            assertEquals(a.size - shared, body.count { it.startsWith("-") }, "$a -> $b: $body")
+            assertEquals(b.size - shared, body.count { it.startsWith("+") }, "$a -> $b: $body")
+        }
+    }
+
+    @Test
+    fun `a diff preview cut for size still lists the settings it hides`(@TempDir dir: File) {
+        val old = (0 until 100).joinToString("\n") { "a$it ${"x".repeat(600)}" } + "\nPRODUCT_BUNDLE_IDENTIFIER = a;"
+        val new = (0 until 100).joinToString("\n") { "b$it ${"x".repeat(600)}" } +
+            "\nPRODUCT_BUNDLE_IDENTIFIER = ${"b".repeat(600)};"
+
+        val preview = renderUnifiedDiff(dir, old, new)
+
+        assertTrue(preview.lines().last().contains("PRODUCT_BUNDLE_IDENTIFIER"), preview.takeLast(300))
     }
 
     @Test
@@ -214,7 +307,7 @@ class RewriteSafetyTest {
             ) { _, _ -> file.writeText("external edit") }
         }
 
-        assertEquals("planned original", File(file.path + BACKUP_SUFFIX).readText())
+        assertEquals("planned original", textBackupFile(dir, file).readText())
         assertEquals("external edit", file.readText())
     }
 

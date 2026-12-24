@@ -13,7 +13,11 @@ internal const val KITECONFIG_UPGRADE_UUID_NAMESPACE = "6b0f4c1e-6d4a-5a2f-9c3d-
 
 private val WINDOWS_FORMATS = setOf("Msi", "Exe")
 private val LINUX_SLUG_INVALID = Regex("[^a-z0-9+.-]")
-private const val MIN_DEBIAN_PACKAGE_NAME_CHARS = 2
+
+private const val MIN_LINUX_PACKAGE_NAME_CHARS = 2
+
+/** The rule jpackage has for a .deb name. It is stricter than Debian, which also takes a leading digit. */
+private val JPACKAGE_DEB_NAME = Regex("[a-z][a-z0-9+.-]+")
 
 /**
  * Reject a version the enabled installers cannot accept, before Compose sees it.
@@ -42,16 +46,37 @@ public fun validateDesktopPackageVersion(version: String, targetFormats: Set<Str
     return version
 }
 
-/** Turn an app name into a Debian-legal package name. */
+/**
+ * Reject a Linux package name that jpackage cannot build a .deb file with.
+ *
+ * Only a .deb file has this rule. jpackage takes a leading digit in the name of an .rpm file.
+ */
+@InternalKiteCoreApi
+public fun validateLinuxPackageName(name: String): String {
+    if (!JPACKAGE_DEB_NAME.matches(name)) {
+        throw KiteConfigException(
+            "The Linux package name \"${diagnosticSafeText(name, 64)}\" does not work for a .deb file. jpackage " +
+                "needs a lowercase letter first, at least two characters, and only lowercase letters, digits, " +
+                "plus, dot and hyphen. Set kiteConfig { desktop { linuxPackageName } } to such a name.",
+        )
+    }
+    return name
+}
+
+/**
+ * Turn an app name into a Linux package name.
+ *
+ * The result can start with a digit. For a .deb file, check it with [validateLinuxPackageName] too.
+ */
 @InternalKiteCoreApi
 public fun deriveLinuxPackageName(appName: String): String {
     val slug = LINUX_SLUG_INVALID.replace(appName.lowercase(), "-").trim('-')
-    if (slug.length < MIN_DEBIAN_PACKAGE_NAME_CHARS || !slug.first().isLetterOrDigit()) {
+    if (slug.length < MIN_LINUX_PACKAGE_NAME_CHARS || !slug.first().isLetterOrDigit()) {
         throw KiteConfigException(
-            "kiteConfig cannot derive a Debian package name from appName " +
-                "\"${diagnosticSafeText(appName, 64)}\". Debian names must start with a letter or " +
-                "digit and be at least $MIN_DEBIAN_PACKAGE_NAME_CHARS characters long. Set it " +
-                "yourself with desktop { linuxPackageName }.",
+            "kiteConfig cannot derive a Linux package name from appName " +
+                "\"${diagnosticSafeText(appName, 64)}\". Too few of its characters are allowed there: a name " +
+                "needs at least $MIN_LINUX_PACKAGE_NAME_CHARS letters or digits from the Latin alphabet. " +
+                "Set it yourself with desktop { linuxPackageName }.",
         )
     }
     return slug

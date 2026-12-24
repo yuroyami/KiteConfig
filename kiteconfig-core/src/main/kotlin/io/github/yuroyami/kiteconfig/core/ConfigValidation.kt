@@ -2,7 +2,7 @@ package io.github.yuroyami.kiteconfig.core
 
 private val ANDROID_ID_SEGMENT = Regex("""[A-Za-z][A-Za-z0-9_]*""")
 private val APPLE_ID_SEGMENT = Regex("""[A-Za-z0-9][A-Za-z0-9-]*""")
-private val APPLE_MARKETING_VERSION = Regex("""(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)""")
+private val APPLE_MARKETING_VERSION = Regex("""(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,2}""")
 private val QUALIFIED_KOTLIN_NAME = Regex("""[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+""")
 private val WINDOWS_ABSOLUTE_PATH = Regex("""^[A-Za-z]:[\\/].*""")
 private val CANONICAL_NONNEGATIVE_INTEGER = Regex("(?:0|[1-9]\\d*)")
@@ -22,6 +22,21 @@ public fun validateAppName(value: String): String {
         throw KiteConfigException("kiteConfig { appName } must be non-blank, at most 255 characters, and contain no controls.")
     }
     return value
+}
+
+/** The iOS app name is also the file name of the app bundle, so it allows less than [validateAppName]. */
+@InternalKiteCoreApi
+public fun validateAppleAppName(value: String): String {
+    validateAppName(value)
+    val problem = when {
+        '/' in value -> "contains \"/\""
+        value.startsWith('.') -> "starts with \".\""
+        else -> return value
+    }
+    throw KiteConfigException(
+        "The iOS app name \"${diagnosticSafeText(value, 255)}\" $problem. Xcode uses the name as a file name, " +
+            "which does not allow that. Set another name with ios { appName }, or with ios { debug { appName } } for the debug build.",
+    )
 }
 
 @InternalKiteCoreApi
@@ -67,7 +82,7 @@ public fun validateAppleMarketingVersion(value: String): String {
     ) {
         throw KiteConfigException(
             "kiteConfig Apple marketing version \"${diagnosticSafeText(value, 64)}\" is invalid. " +
-                "CFBundleShortVersionString requires three non-negative integer components (x.y.z)."
+                "CFBundleShortVersionString requires one to three non-negative integer components, such as 1.4 or 1.4.0."
         )
     }
     return value
@@ -260,7 +275,7 @@ public fun validateJavaVersion(value: Int, property: String = "jvm { target }"):
 public fun validateLogoSafeZoneRatio(value: Double): Double {
     if (!value.isFinite() || value <= 0.0 || value > 1.0) {
         throw KiteConfigException(
-            "kiteConfig { logo { android { safeZone } } } must be finite and in (0, 1]; got $value.",
+            "kiteConfig { android { logo { foregroundScale } } } must be finite and in (0, 1]; got $value.",
         )
     }
     return value
@@ -274,7 +289,7 @@ public fun validateNdkVersion(value: String): String {
     }
     if (!valid) {
         throw KiteConfigException(
-            "kiteConfig { android { ndkVersion } } must contain three or four bounded numeric " +
+            "kiteConfig { android { ndk } } must contain three or four bounded numeric " +
                 "components; got \"${diagnosticSafeText(value, 64)}\"."
         )
     }

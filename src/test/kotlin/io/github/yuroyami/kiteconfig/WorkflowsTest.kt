@@ -35,4 +35,43 @@ class WorkflowsTest {
             }
         }
     }
+
+    @Test
+    fun `each action pin names the exact release in its comment`() {
+        for (workflow in workflows) {
+            for (line in workflow.readLines().map(String::trim).filter { "uses:" in it }) {
+                assertTrue(Regex(""".*#\s+v\d+\.\d+\.\d+""").matches(line), "${workflow.name}: $line")
+            }
+        }
+    }
+
+    @Test
+    fun `a release reuses no build output of another run`() {
+        val publish = File(".github/workflows/publish.yml").readText().replace("\r\n", "\n")
+        val setups = publish.split("uses: gradle/actions/setup-gradle@").drop(1)
+        assertTrue(setups.isNotEmpty())
+        for (setup in setups) {
+            assertTrue(setup.substringBefore("\n      - name:").contains("cache-disabled: true"), setup.take(200))
+        }
+        val scripts = publish + File(".github/scripts/stage-release-candidate.sh").readText()
+        val commands = scripts.replace("\\\n", " ").lines().map(String::trim).filter { it.startsWith("./gradlew ") }
+        assertTrue(commands.size >= 6, commands.toString())
+        for (command in commands) assertTrue("--no-build-cache" in command, command)
+    }
+
+    @Test
+    fun `the docs site builds only for a tag of this repository and deploys with its own rights`() {
+        val docs = File(".github/workflows/docs.yml").readText()
+        assertTrue("github.event.workflow_run.event == 'push'" in docs, docs)
+        assertTrue("github.event.workflow_run.head_repository.full_name == github.repository" in docs, docs)
+        assertTrue("pip install --require-hashes -r docs/requirements.txt" in docs, docs)
+        val beforeDeploy = docs.substringBefore("\n  deploy:")
+        assertFalse("pages: write" in beforeDeploy || "id-token: write" in beforeDeploy, beforeDeploy)
+        val deploy = docs.substringAfter("\n  deploy:")
+        assertTrue("pages: write" in deploy && "id-token: write" in deploy, deploy)
+
+        val requirements = File("docs/requirements.txt").readLines().filter { it.isNotBlank() && !it.trimStart().startsWith("#") }
+        for (line in requirements.filter { !it.startsWith(" ") }) assertTrue("==" in line, "not pinned: $line")
+        assertTrue(requirements.any { "--hash=sha256:" in it })
+    }
 }

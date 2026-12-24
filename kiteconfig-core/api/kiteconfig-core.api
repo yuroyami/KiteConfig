@@ -1,4 +1,5 @@
 public final class io/github/yuroyami/kiteconfig/core/AndroidLauncherIconsKt {
+	public static final field LARGEST_ANDROID_ICON I
 	public static final fun getANDROID_DENSITIES ()Ljava/util/List;
 	public static final fun renderAndroidLauncherIcons (Ljava/awt/image/BufferedImage;Ljava/awt/image/BufferedImage;DZ)Ljava/util/LinkedHashMap;
 }
@@ -105,6 +106,7 @@ public final class io/github/yuroyami/kiteconfig/core/ConfigValidationKt {
 	public static final fun isValidAppleBuildNumber (Ljava/lang/String;)Z
 	public static final fun validateAndroidApplicationId (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateAppName (Ljava/lang/String;)Ljava/lang/String;
+	public static final fun validateAppleAppName (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateAppleBuildNumber (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateAppleBundleId (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateAppleMarketingVersion (Ljava/lang/String;)Ljava/lang/String;
@@ -124,6 +126,7 @@ public final class io/github/yuroyami/kiteconfig/core/DesktopIdentityKt {
 	public static final fun deriveLinuxPackageName (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun deriveUpgradeUuid (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun validateDesktopPackageVersion (Ljava/lang/String;Ljava/util/Set;)Ljava/lang/String;
+	public static final fun validateLinuxPackageName (Ljava/lang/String;)Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kiteconfig/core/DiagnosticTextKt {
@@ -137,17 +140,22 @@ public final class io/github/yuroyami/kiteconfig/core/IconContainersKt {
 }
 
 public final class io/github/yuroyami/kiteconfig/core/ImageOpsKt {
+	public static final field IOS_ICON_DEFAULT_SCALE D
 	public static final fun applyLogoOverlay (Ljava/awt/image/BufferedImage;Ljava/awt/image/BufferedImage;)Ljava/awt/image/BufferedImage;
 	public static final fun applyRoundedRectMask (Ljava/awt/image/BufferedImage;D)Ljava/awt/image/BufferedImage;
 	public static final fun drawContain (Ljava/awt/Graphics2D;Ljava/awt/image/BufferedImage;IIII)V
 	public static final fun drawContainScaled (Ljava/awt/Graphics2D;Ljava/awt/image/BufferedImage;ID)V
 	public static final fun drawCover (Ljava/awt/Graphics2D;Ljava/awt/image/BufferedImage;IIII)V
 	public static final fun encodePng (Ljava/awt/image/BufferedImage;Ljava/lang/String;)[B
+	public static final fun iosIconInputFingerprint (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Double;)Ljava/lang/String;
+	public static final fun iosIconInputFingerprintForFiles (Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/io/File;Ljava/lang/Double;)Ljava/lang/String;
 	public static final fun logoInputFingerprint (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;)Ljava/lang/String;
 	public static synthetic fun logoInputFingerprint$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)Ljava/lang/String;
 	public static final fun logoInputFingerprintForFiles (Ljava/lang/String;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Map;Ljava/io/File;)Ljava/lang/String;
 	public static synthetic fun logoInputFingerprintForFiles$default (Ljava/lang/String;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Map;Ljava/io/File;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun macOsGridIcon (Ljava/awt/image/BufferedImage;)Ljava/awt/image/BufferedImage;
 	public static final fun overlayFingerprintParameter (Ljava/lang/String;)Ljava/util/Map;
+	public static final fun padToSafeCircle (Ljava/awt/image/BufferedImage;ID)Ljava/awt/image/BufferedImage;
 	public static final fun padToSafeZone (Ljava/awt/image/BufferedImage;ID)Ljava/awt/image/BufferedImage;
 	public static final fun readBoundedLogoPng (Ljava/io/File;Ljava/lang/String;)Ljava/awt/image/BufferedImage;
 	public static final fun readBoundedLogoPngSnapshot (Ljava/io/File;Ljava/lang/String;)Lio/github/yuroyami/kiteconfig/core/LogoPngSnapshot;
@@ -175,9 +183,9 @@ public final class io/github/yuroyami/kiteconfig/core/IosSplashAssetsKt {
 	public static final fun iosSplashCatalogIdentity (Ljava/io/File;Ljava/io/File;)Ljava/lang/String;
 	public static final fun iosSplashManifestFile (Ljava/io/File;Ljava/lang/String;)Ljava/io/File;
 	public static final fun iosSplashOwnedPaths (Ljava/io/File;Z)Ljava/util/List;
-	public static final fun mergeIosSplashLaunchScreen (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;)Lio/github/yuroyami/kiteconfig/core/PlistSanitizeResult;
-	public static synthetic fun mergeIosSplashLaunchScreen$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PlistSanitizeResult;
+	public static final fun mergeIosSplashLaunchScreen (Ljava/lang/String;)Lio/github/yuroyami/kiteconfig/core/PlistSanitizeResult;
 	public static final fun parseIosSplashColor (Ljava/lang/String;Ljava/lang/String;)Ljava/awt/Color;
+	public static final fun removeIosSplashLaunchScreen (Ljava/lang/String;)Lio/github/yuroyami/kiteconfig/core/PlistSanitizeResult;
 	public static final fun renderIosSplashAssets (Ljava/awt/Color;Ljava/awt/Color;Ljava/awt/image/BufferedImage;Ljava/awt/image/BufferedImage;)Ljava/util/LinkedHashMap;
 	public static final fun writeIosSplashAssets (Ljava/io/File;Ljava/util/Map;Ljava/io/File;Ljava/io/File;ZLio/github/yuroyami/kiteconfig/core/KiteLog;)Ljava/util/List;
 }
@@ -193,6 +201,7 @@ public abstract interface class io/github/yuroyami/kiteconfig/core/KiteLog {
 }
 
 public final class io/github/yuroyami/kiteconfig/core/LocaleTagsKt {
+	public static final fun androidLocaleFilters (Ljava/lang/Iterable;)Ljava/util/List;
 	public static final fun bcp47ToAndroidQualifier (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun canonicalizeLocales (Ljava/lang/Iterable;)Ljava/util/List;
 	public static final fun looksLikeUnambiguousLocaleQualifier (Ljava/lang/String;)Z
@@ -215,7 +224,32 @@ public final class io/github/yuroyami/kiteconfig/core/LogoPngSnapshot {
 	public final fun getImage ()Ljava/awt/image/BufferedImage;
 	public final fun getSha256 ()Ljava/lang/String;
 	public fun hashCode ()I
+	public final fun reducedFor (I)Lio/github/yuroyami/kiteconfig/core/LogoPngSnapshot;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteconfig/core/ModuleReference {
+	public fun <init> (ILjava/lang/String;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (ILjava/lang/String;)Lio/github/yuroyami/kiteconfig/core/ModuleReference;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteconfig/core/ModuleReference;ILjava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/ModuleReference;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLine ()I
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteconfig/core/OwnedInstallPlan {
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V
+	public final fun getAdded ()Ljava/util/List;
+	public final fun getRemoved ()Ljava/util/List;
+	public final fun getReplaced ()Ljava/util/List;
+	public final fun getRetired ()Ljava/util/List;
+	public final fun getTakenOver ()Ljava/util/List;
+	public final fun getWritten ()Ljava/util/List;
+	public final fun isEmpty ()Z
 }
 
 public final class io/github/yuroyami/kiteconfig/core/OwnedOutputSafety {
@@ -224,6 +258,11 @@ public final class io/github/yuroyami/kiteconfig/core/OwnedOutputSafety {
 	public static synthetic fun backupThenRemove$default (Lio/github/yuroyami/kiteconfig/core/OwnedOutputSafety;Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/util/Collection;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ljava/util/List;
 	public final fun inspectInstalledFiles (Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Collection;Ljava/lang/String;)Ljava/util/List;
 	public static synthetic fun inspectInstalledFiles$default (Lio/github/yuroyami/kiteconfig/core/OwnedOutputSafety;Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Collection;Ljava/lang/String;ILjava/lang/Object;)Ljava/util/List;
+	public final fun installWithTakeover (Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Map;Ljava/lang/String;Ljava/util/Collection;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Lio/github/yuroyami/kiteconfig/core/OwnedInstallPlan;
+	public static synthetic fun installWithTakeover$default (Lio/github/yuroyami/kiteconfig/core/OwnedOutputSafety;Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Map;Ljava/lang/String;Ljava/util/Collection;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/OwnedInstallPlan;
+	public final fun isInstalled (Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Collection;Ljava/lang/String;)Z
+	public final fun planInstallWithTakeover (Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Map;Ljava/lang/String;Ljava/util/Collection;)Lio/github/yuroyami/kiteconfig/core/OwnedInstallPlan;
+	public static synthetic fun planInstallWithTakeover$default (Lio/github/yuroyami/kiteconfig/core/OwnedOutputSafety;Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Map;Ljava/lang/String;Ljava/util/Collection;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/OwnedInstallPlan;
 	public final fun projectPathExists (Ljava/io/File;Ljava/io/File;Ljava/lang/String;)Z
 	public final fun readProjectFileBounded (Ljava/io/File;Ljava/io/File;JLjava/lang/String;)[B
 	public final fun removeInstalledFiles (Ljava/io/File;Ljava/io/File;Ljava/io/File;Ljava/lang/String;)Ljava/util/List;
@@ -260,20 +299,18 @@ public final class io/github/yuroyami/kiteconfig/core/PbxprojAnalysis {
 }
 
 public final class io/github/yuroyami/kiteconfig/core/PbxprojResult {
-	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Ljava/util/List;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Ljava/util/Set;
-	public final fun component6 ()Ljava/util/Set;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;)Lio/github/yuroyami/kiteconfig/core/PbxprojResult;
-	public static synthetic fun copy$default (Lio/github/yuroyami/kiteconfig/core/PbxprojResult;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;Ljava/util/Set;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PbxprojResult;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;)Lio/github/yuroyami/kiteconfig/core/PbxprojResult;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteconfig/core/PbxprojResult;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/util/Set;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PbxprojResult;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getChangedSettings ()Ljava/util/Set;
 	public final fun getErrors ()Ljava/util/List;
-	public final fun getReformattedSettings ()Ljava/util/Set;
 	public final fun getSelectedTargets ()Ljava/util/List;
 	public final fun getText ()Ljava/lang/String;
 	public final fun getWarnings ()Ljava/util/List;
@@ -283,13 +320,15 @@ public final class io/github/yuroyami/kiteconfig/core/PbxprojResult {
 
 public final class io/github/yuroyami/kiteconfig/core/PbxprojRewriteKt {
 	public static final fun iosAppIconCatalogName (Ljava/lang/String;)Ljava/lang/String;
-	public static final fun rewritePbxproj (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Set;ZLjava/lang/String;Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kiteconfig/core/PbxprojResult;
-	public static synthetic fun rewritePbxproj$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Set;ZLjava/lang/String;Ljava/util/Map;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PbxprojResult;
+	public static final fun rewritePbxproj (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Set;Ljava/lang/String;Ljava/util/Map;Lkotlin/jvm/functions/Function1;)Lio/github/yuroyami/kiteconfig/core/PbxprojResult;
+	public static synthetic fun rewritePbxproj$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/Set;Ljava/lang/String;Ljava/util/Map;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PbxprojResult;
 }
 
 public final class io/github/yuroyami/kiteconfig/core/PbxprojTargetScopeKt {
 	public static final fun iosDeploymentTargetFrom (Ljava/lang/String;Ljava/util/Set;)Ljava/lang/String;
 	public static synthetic fun iosDeploymentTargetFrom$default (Ljava/lang/String;Ljava/util/Set;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun iosInfoPlistSettings (Ljava/lang/String;Ljava/util/Set;)Ljava/util/Set;
+	public static synthetic fun iosInfoPlistSettings$default (Ljava/lang/String;Ljava/util/Set;ILjava/lang/Object;)Ljava/util/Set;
 }
 
 public final class io/github/yuroyami/kiteconfig/core/PlannedTextChange {
@@ -337,18 +376,14 @@ public final class io/github/yuroyami/kiteconfig/core/PlistBoolEntry {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class io/github/yuroyami/kiteconfig/core/PlistConflictPolicy : java/lang/Enum {
-	public static final field FAIL Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;
-	public static final field KEEP Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;
-	public static final field REPLACE Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;
-	public static fun values ()[Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;
+public final class io/github/yuroyami/kiteconfig/core/PlistDocumentKt {
+	public static final fun hardenedXmlBuilder (Z)Ljavax/xml/parsers/DocumentBuilder;
+	public static synthetic fun hardenedXmlBuilder$default (ZILjava/lang/Object;)Ljavax/xml/parsers/DocumentBuilder;
 }
 
 public final class io/github/yuroyami/kiteconfig/core/PlistSanitizeKt {
-	public static final fun sanitizeInfoPlist (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;)Lio/github/yuroyami/kiteconfig/core/PlistSanitizeResult;
-	public static synthetic fun sanitizeInfoPlist$default (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;Lio/github/yuroyami/kiteconfig/core/PlistConflictPolicy;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PlistSanitizeResult;
+	public static final fun sanitizeInfoPlist (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;)Lio/github/yuroyami/kiteconfig/core/PlistSanitizeResult;
+	public static synthetic fun sanitizeInfoPlist$default (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PlistSanitizeResult;
 }
 
 public final class io/github/yuroyami/kiteconfig/core/PlistSanitizeResult {
@@ -385,12 +420,15 @@ public final class io/github/yuroyami/kiteconfig/core/PlistStringEntry {
 }
 
 public final class io/github/yuroyami/kiteconfig/core/PodfileRewriteResult {
-	public fun <init> (ILjava/lang/String;)V
+	public fun <init> (ILjava/lang/String;Ljava/util/List;)V
+	public synthetic fun <init> (ILjava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (ILjava/lang/String;)Lio/github/yuroyami/kiteconfig/core/PodfileRewriteResult;
-	public static synthetic fun copy$default (Lio/github/yuroyami/kiteconfig/core/PodfileRewriteResult;ILjava/lang/String;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PodfileRewriteResult;
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (ILjava/lang/String;Ljava/util/List;)Lio/github/yuroyami/kiteconfig/core/PodfileRewriteResult;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteconfig/core/PodfileRewriteResult;ILjava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PodfileRewriteResult;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLeftovers ()Ljava/util/List;
 	public final fun getMatchingCount ()I
 	public final fun getText ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -421,18 +459,35 @@ public final class io/github/yuroyami/kiteconfig/core/RewriteSafetyKt {
 	public static final field BACKUP_SUFFIX Ljava/lang/String;
 	public static final fun applyTextRewritePlan (Ljava/io/File;Ljava/util/List;ZZLio/github/yuroyami/kiteconfig/core/KiteLog;Ljava/lang/String;Lkotlin/jvm/functions/Function2;)Lio/github/yuroyami/kiteconfig/core/RewriteApplyResult;
 	public static synthetic fun applyTextRewritePlan$default (Ljava/io/File;Ljava/util/List;ZZLio/github/yuroyami/kiteconfig/core/KiteLog;Ljava/lang/String;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/RewriteApplyResult;
+	public static final fun parkedRewriteOriginal (Ljava/io/File;)Ljava/io/File;
 	public static final fun planTextChange (Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kiteconfig/core/Utf8FileSnapshot;)Lio/github/yuroyami/kiteconfig/core/PlannedTextChange;
 	public static synthetic fun planTextChange$default (Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/lang/String;Lio/github/yuroyami/kiteconfig/core/Utf8FileSnapshot;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/PlannedTextChange;
 	public static final fun readUtf8SnapshotStrict (Ljava/io/File;)Lio/github/yuroyami/kiteconfig/core/Utf8FileSnapshot;
+	public static final fun recoverStoppedRewrite (Ljava/io/File;Ljava/io/File;ZLio/github/yuroyami/kiteconfig/core/KiteLog;Ljava/lang/String;)V
+	public static synthetic fun recoverStoppedRewrite$default (Ljava/io/File;Ljava/io/File;ZLio/github/yuroyami/kiteconfig/core/KiteLog;Ljava/lang/String;ILjava/lang/Object;)V
 	public static final fun requireContainedPath (Ljava/io/File;Ljava/io/File;ZZ)Ljava/io/File;
 	public static synthetic fun requireContainedPath$default (Ljava/io/File;Ljava/io/File;ZZILjava/lang/Object;)Ljava/io/File;
+	public static final fun textBackupFile (Ljava/io/File;Ljava/io/File;)Ljava/io/File;
 }
 
 public final class io/github/yuroyami/kiteconfig/core/SharedModuleRewriteKt {
 	public static final fun planPodfileRewrite (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kiteconfig/core/PodfileRewriteResult;
+	public static final fun planSwiftRewrite (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lio/github/yuroyami/kiteconfig/core/SwiftRewriteResult;
 	public static final fun requireSwiftModuleIdentifier (Ljava/lang/String;Ljava/lang/String;)V
 	public static synthetic fun requireSwiftModuleIdentifier$default (Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)V
-	public static final fun rewriteSwiftImport (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+}
+
+public final class io/github/yuroyami/kiteconfig/core/SwiftRewriteResult {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lio/github/yuroyami/kiteconfig/core/SwiftRewriteResult;
+	public static synthetic fun copy$default (Lio/github/yuroyami/kiteconfig/core/SwiftRewriteResult;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lio/github/yuroyami/kiteconfig/core/SwiftRewriteResult;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLeftovers ()Ljava/util/List;
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/github/yuroyami/kiteconfig/core/Utf8FileSnapshot {

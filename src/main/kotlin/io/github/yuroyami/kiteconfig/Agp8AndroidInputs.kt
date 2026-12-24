@@ -1,6 +1,6 @@
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.bcp47ToAndroidQualifier
+import io.github.yuroyami.kiteconfig.core.androidLocaleFilters
 import io.github.yuroyami.kiteconfig.core.validateJavaVersion
 
 /**
@@ -99,14 +99,14 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
     val applyVersion = appScoped &&
         (resolve("the version values") { versionFlowsTo(KitePlatform.ANDROID).get() } ?: false)
     val applyApplicationId = appScoped &&
-        (resolve("applicationId") { appIdFlowsTo(KitePlatform.ANDROID).get() && appId.isPresent } ?: false)
+        (resolve("applicationId") { appIdReaches(KitePlatform.ANDROID) } ?: false)
     val applicationId = if (applyApplicationId) {
         resolve("applicationId") { androidApplicationId.orNull }
     } else {
         null
     }
     val localeFilters = if (filterResources) {
-        resolve("the locale filters") { canonicalLocalesFor(KitePlatform.ANDROID).get().map(::bcp47ToAndroidQualifier) }
+        resolve("the locale filters") { androidLocaleFilters(canonicalLocalesFor(KitePlatform.ANDROID).get()) }
     } else {
         null
     }
@@ -132,7 +132,7 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
         filterResources = filterResources && localeFilters != null,
         localeFilters = localeFilters.orEmpty(),
         applySdkLevels = applySdkLevels,
-        compileSdk = if (applySdkLevels) resolve("the SDK levels") { android.compileSdk.orNull } else null,
+        compileSdk = if (applySdkLevels) resolve("the SDK levels") { agp8CompileSdk() } else null,
         ndk = if (applySdkLevels) resolve("the SDK levels") { android.ndk.orNull } else null,
         minSdk = if (applySdkLevels) resolve("the SDK levels") { android.minSdk.orNull } else null,
         targetSdk = if (applySdkLevels) resolve("the SDK levels") { android.targetSdk.orNull } else null,
@@ -155,4 +155,14 @@ internal fun KiteConfigExtension.resolveAgp8Inputs(project: org.gradle.api.Proje
         },
         checkDebugBuildTypes = debugIdFlows || debugNameFlows || debugIconFlows,
     )
+}
+
+private fun KiteConfigExtension.agp8CompileSdk(): Int? {
+    if (android.compileSdkMinor.isPresent) {
+        throw org.gradle.api.GradleException(
+            "kiteConfig { android { compileSdkMinor } } needs Android Gradle plugin 9 or newer. " +
+                "Remove it, or update the Android Gradle plugin.",
+        )
+    }
+    return android.compileSdk.orNull
 }

@@ -188,9 +188,11 @@ class DebugScopeTest {
         e.appName.set("Jetzy")
         e.debug { appId { suffix.set(".debug") } }
 
-        val failure = KiteConfigPlugin().collectModelFailures(e).single()
+        // One finding for each platform that has a debug build.
+        val failures = KiteConfigPlugin().collectModelFailures(e)
 
-        assertTrue(failure.message.orEmpty().contains("needs the shared appId"), failure.message)
+        assertEquals(2, failures.size, failures.toString())
+        failures.forEach { assertTrue(it.message.orEmpty().contains("needs the shared appId"), it.message) }
     }
 
     /** With no logo at all, Xcode's Debug setting still names the debug catalog, so it must stay. */

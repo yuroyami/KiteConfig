@@ -28,7 +28,7 @@ import org.gradle.api.provider.Property
  *
  * | Family | Takes its identity from | Its own dial here |
  * |---|---|---|
- * | macOS `.dmg` and `.pkg` | root `appName` and the bundle ID | `logo { desktop { roundMac } }` |
+ * | macOS `.dmg` and `.pkg` | root `appName` and the bundle ID | `desktop { logo { roundMac } }` |
  * | Windows `.msi` and `.exe` | root `appName` and the version | [deriveUpgradeUuid] |
  * | Linux `.deb`, `.rpm`, AppImage | a Debian-legal slug of `appName` | [linuxPackageName] |
  *
@@ -37,7 +37,7 @@ import org.gradle.api.provider.Property
  *
  * @see KiteConfigModulesExtension.desktopApps to pick which projects this applies to.
  * @see KiteVersionScope for the build-number scheme every platform shares.
- * @see KiteConfigLogoExtension for the art that becomes installer icons.
+ * @see KiteLogoScope for the art that becomes installer icons.
  */
 @KiteDsl
 public abstract class KiteConfigDesktopExtension : KitePlatformExtension() {

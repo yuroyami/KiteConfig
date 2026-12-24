@@ -106,7 +106,7 @@ class ReleaseScriptsTest {
 
     @Test
     fun `a published file is reported so the publish step can skip`() {
-        fakeTool("curl", """echo "${'$'}*" >> "${'$'}CALLS"; exit 0""")
+        fakeTool("curl", """echo "${'$'}*" >> "${'$'}CALLS"; printf 200""")
 
         val result = run("is-published.sh", "https://example.invalid/a.pom", env = mapOf("IS_PUBLISHED_TOKEN" to "t0ken"))
 
@@ -116,7 +116,7 @@ class ReleaseScriptsTest {
 
     @Test
     fun `a missing file lets the publish step run`() {
-        fakeTool("curl", "exit 22")
+        fakeTool("curl", "printf 404")
 
         val result = run("is-published.sh", "https://example.invalid/a.pom")
 
@@ -150,9 +150,10 @@ class ReleaseScriptsTest {
     @Test
     fun `the publish workflow uploads the install script and its checksum`() {
         val workflow = File(".github/workflows/publish.yml").readText()
-        assertTrue(workflow.contains(".github/scripts/stage-install-script.sh build/install-script"), workflow)
-        assertTrue(workflow.contains("build/install-script/install-kiteconfig.sh \\"), workflow)
-        assertTrue(workflow.contains("build/install-script/install-kiteconfig.sh.sha256 \\"), workflow)
+        val stage = workflow.indexOf(".github/scripts/stage-release-files.sh \"${'$'}KITE_CONFIG_VERSION\" build/release-files")
+        val upload = workflow.indexOf("build/release-files/*\n")
+        assertTrue(stage in 0 until upload, workflow)
+        assertTrue("stage-install-script.sh" in File(scripts, "stage-release-files.sh").readText())
     }
 
     /** A `gh` that answers `run list` with the JSON that the test gives. */
@@ -231,5 +232,60 @@ class ReleaseScriptsTest {
             assertTrue(dryRun.contains(task), "the dry run must run ${'$'}task")
         }
         assertTrue(File(scripts, "stage-release-candidate.sh").readText().contains("stageUnsignedReleaseCandidate"))
+    }
+
+    @Test
+    fun `an answer other than 200 or 404 stops the publish step`() {
+        for (status in listOf("500", "401", "503")) {
+            fakeTool("curl", "printf $status")
+            val result = run("is-published.sh", "https://example.invalid/a.pom")
+            assertEquals(2, result.exitCode, result.output)
+            assertTrue("HTTP $status" in result.output, result.output)
+        }
+        fakeTool("curl", "printf 000; exit 6")
+        val offline = run("is-published.sh", "https://example.invalid/a.pom")
+        assertEquals(2, offline.exitCode, offline.output)
+        assertFalse("Not published yet" in offline.output, offline.output)
+    }
+
+    @Test
+    fun `the publish workflow stops when it cannot ask whether a version is published`() {
+        val workflow = File(".github/workflows/publish.yml").readText()
+        assertEquals(2, workflow.split("|| published=${'$'}?").size - 1, workflow)
+        assertFalse("if .github/scripts/is-published.sh" in workflow, workflow)
+    }
+
+    @Test
+    fun `a second attempt of the publish job finds the candidate of the first attempt`() {
+        val workflow = File(".github/workflows/publish.yml").readText()
+        val names = workflow.lines().filter { "name: release-candidate-" in it }
+        assertEquals(2, names.size, names.toString())
+        assertEquals(1, names.map(String::trim).distinct().size, names.toString())
+        assertFalse(names.any { "run_attempt" in it }, names.toString())
+        assertTrue("overwrite: true" in workflow, workflow)
+    }
+
+    @Test
+    fun `the checksum file verifies every downloaded release file`() {
+        for (name in listOf("kiteconfig-9.9.9.jar", "kiteconfig-9.9.9.jar.asc", "kiteconfig-9.9.9-sources.jar", "kiteconfig-9.9.9-sources.jar.asc")) {
+            File(work, "build/libs/$name").apply { parentFile.mkdirs(); writeText(name) }
+        }
+        for (name in listOf("bom.json", "bom.xml")) {
+            File(work, "build/reports/cyclonedx/$name").apply { parentFile.mkdirs(); writeText(name) }
+        }
+        File(work, "toolchain").mkdirs()
+        File("toolchain/install-kiteconfig.sh").copyTo(File(work, "toolchain/install-kiteconfig.sh"))
+
+        val staged = run("stage-release-files.sh", "9.9.9", "build/release-files")
+        assertEquals(0, staged.exitCode, staged.output)
+
+        val folder = File(work, "build/release-files")
+        val check = ProcessBuilder("shasum", "-a", "256", "-c", "artifact-checksums.sha256")
+            .directory(folder).redirectErrorStream(true).start()
+        val output = check.inputStream.bufferedReader().readText()
+        assertEquals(0, check.waitFor(), output)
+        val listed = output.lines().filter { it.endsWith(": OK") }.map { it.removeSuffix(": OK") }.toSet()
+        assertEquals(folder.list()!!.toSet() - "artifact-checksums.sha256", listed)
+        assertTrue("install-kiteconfig.sh" in listed, output)
     }
 }
