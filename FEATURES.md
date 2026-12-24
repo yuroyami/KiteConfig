@@ -270,10 +270,11 @@ iOS:
   configuration keeps the release values. No new scheme or target is needed.
 - A named configuration that the target does not have fails the plan before
   anything is written.
-- The debug name is written as `PRODUCT_NAME`, which also names the app's
-  Swift module in those configurations. A test target that uses
-  `@testable import` then needs `PRODUCT_MODULE_NAME` set in the app target,
-  or `ios { debug { appName { enabled = false } } }`.
+- The iOS name, release and debug, is written as `PRODUCT_NAME`, which also names
+  the app bundle and the app's Swift module. `TEST_HOST` of the unit test targets
+  follows the new name. A test target that uses `@testable import` needs
+  `PRODUCT_MODULE_NAME` set in the app target, or `appName { enabled = false }`
+  in `ios { }` or `ios { debug { } }`.
 - The debug icon is installed into `AppIcon-Debug.appiconset`, next to the
   release catalog, with the same receipts, backups and fingerprints. When the
   debug icon is turned off, the next apply removes the files the receipt owns,
@@ -613,6 +614,20 @@ KiteConfig follows `PBXNativeTarget` application entries through their
 configuration-list IDs to exact `XCBuildConfiguration` entries. It can select
 one or more named application targets, but it refuses to assign one bundle ID
 to multiple app targets.
+
+The bundles inside the selected application follow it: extensions, App Clips and
+watch apps. KiteConfig finds them through the target dependencies and the embed
+phases. They get the same marketing version and build number, and an id that
+starts with the old application id gets the new one in front, per build
+configuration. An id with another prefix gives a warning that names the target,
+because Xcode refuses to embed such a bundle. `TEST_HOST` and `BUNDLE_LOADER` of
+the unit test targets follow a new application name.
+
+A conditional setting such as `PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]` wins over
+the plain one in Xcode. KiteConfig leaves it alone and warns when its value differs.
+
+An iOS name must not contain `/` or start with `.`, because it is also the file name
+of the app. A dollar sign is written as `$$`, so Xcode shows the name as you wrote it.
 
 There is no global build-settings fallback. Missing targets, malformed graph
 links, duplicate settings, duplicate objects, garbage input, and parser

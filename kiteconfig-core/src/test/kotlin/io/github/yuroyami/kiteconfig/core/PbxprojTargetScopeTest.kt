@@ -361,6 +361,6 @@ class PbxprojTargetScopeTest {
         val scope = resolveApplicationBuildConfigSpans(text)
 
         assertTrue(scope.errors.isEmpty(), scope.errors.toString())
-        assertEquals(listOf("Debug", "Release Candidate"), scope.spans.map { scope.configurationNames.getValue(it) })
+        assertEquals(listOf("Debug", "Release Candidate"), scope.targets.single().configurations.map { it.name })
     }
 }

@@ -196,6 +196,22 @@ private data class PbxObject(
     val assignments: List<Assignment>,
 )
 
+/** The assignment of [name] when the object has exactly one. */
+private fun PbxObject.single(name: String): Assignment? = assignments.singleOrNull { it.name == name }
+
+private val PbxObject.isa: String? get() = single("isa")?.scalar()
+
+/** The entry [name] of a dictionary value, or null when this is no dictionary or has no such entry. */
+private fun Assignment.entry(name: String): Assignment? {
+    if (!tokens.firstOrNull().isSymbol("{")) return null
+    return parseAssignments(tokens.subList(1, tokens.size - 1), this.name).assignments.singleOrNull { it.name == name }
+}
+
+private fun Assignment.dictionary(name: String): Assignment? =
+    entry(name)?.takeIf { it.tokens.firstOrNull().isSymbol("{") }
+
+private const val APPLICATION_PRODUCT = "com.apple.product-type.application"
+
 private data class ObjectGraph(
     val objects: Map<String, PbxObject>,
     val rootProjectId: String?,
@@ -321,6 +337,9 @@ public class PbxprojAnalysis private constructor(private val graph: ObjectGraph)
         requestedTargetNames: Set<String> = emptySet(),
     ): PbxTargetScopeResult = resolveApplicationBuildConfigSpansFromGraph(graph, requestedTargetNames)
 
+    internal fun relatedTargets(applications: List<PbxTargetConfigurations>): PbxRelatedTargetsResult =
+        relatedTargetsFromGraph(graph, applications)
+
     internal fun locateBuildSettings(configSpans: List<IntRange>): PbxSettingsResult =
         locateBuildSettingsFromGraph(graph, configSpans)
 
@@ -336,19 +355,29 @@ public class PbxprojAnalysis private constructor(private val graph: ObjectGraph)
 
 internal fun analyzePbxproj(text: String): PbxprojAnalysis = PbxprojAnalysis.parse(text)
 
+/** One build configuration of a target. [name] is null when the file gives none. */
+internal data class PbxConfiguration(val target: String, val name: String?, val span: IntRange) {
+    /** Names the configuration in a message, such as `target 'iosApp', configuration 'Debug'`. */
+    val label: String get() = "target '$target', configuration '${name ?: "<unnamed>"}'"
+}
+
+internal data class PbxTargetConfigurations(val id: String, val name: String, val configurations: List<PbxConfiguration>)
+
+/** The bundles inside one selected [application], and the unit test targets that run in it. */
+internal data class PbxRelatedTargets(
+    val application: PbxTargetConfigurations,
+    val embedded: List<PbxTargetConfigurations>,
+    val tests: List<PbxTargetConfigurations>,
+)
+
+internal data class PbxRelatedTargetsResult(val targets: List<PbxRelatedTargets>, val errors: List<String>)
+
 internal data class PbxTargetScopeResult(
     val spans: List<IntRange>,
     val targetNames: List<String>,
     val errors: List<String>,
-    /** Each selected configuration's `name`, by span. A configuration without one is absent. */
-    val configurationNames: Map<IntRange, String> = emptyMap(),
-    /** The target each selected configuration belongs to, by span. */
-    val owners: Map<IntRange, String> = emptyMap(),
-) {
-    /** Names one configuration in a message, such as `target 'iosApp', configuration 'Debug'`. */
-    fun label(span: IntRange): String =
-        "target '${owners[span]}', configuration '${configurationNames[span] ?: "<unnamed>"}'"
-}
+    val targets: List<PbxTargetConfigurations> = emptyList(),
+)
 
 /**
  * Resolve build configurations for selected application targets.
@@ -369,11 +398,10 @@ private fun resolveApplicationBuildConfigSpansFromGraph(
     if (graph.errors.isNotEmpty()) return PbxTargetScopeResult(emptyList(), emptyList(), graph.errors)
 
     val appTargets = graph.objects.values.filter { obj ->
-        obj.assignments.singleOrNull { it.name == "isa" }?.scalar() == "PBXNativeTarget" &&
-            obj.assignments.singleOrNull { it.name == "productType" }?.scalar() == "com.apple.product-type.application"
+        obj.isa == "PBXNativeTarget" && obj.single("productType")?.scalar() == APPLICATION_PRODUCT
     }
     val named = appTargets.map { obj ->
-        obj to (obj.assignments.singleOrNull { it.name == "name" }?.scalar() ?: "<unnamed:${obj.id}>")
+        obj to (obj.single("name")?.scalar() ?: "<unnamed:${obj.id}>")
     }
 
     val errors = mutableListOf<String>()
@@ -403,57 +431,119 @@ private fun resolveApplicationBuildConfigSpansFromGraph(
     }
     if (errors.isNotEmpty()) return PbxTargetScopeResult(emptyList(), emptyList(), errors)
 
-    val configSpans = mutableListOf<IntRange>()
-    val configurationNames = linkedMapOf<IntRange, String>()
-    val owners = linkedMapOf<IntRange, String>()
-    for ((target, targetName) in selected) {
-        val listRefs = target.assignments.filter { it.name == "buildConfigurationList" }
-        val listId = listRefs.singleOrNull()?.scalar()
-        if (listId == null || !PBX_ID.matches(listId)) {
-            errors += "application target '$targetName' does not have exactly one valid buildConfigurationList reference"
-            continue
-        }
-        val list = graph.objects[listId]
-        if (list == null || list.assignments.singleOrNull { it.name == "isa" }?.scalar() != "XCConfigurationList") {
-            errors += "application target '$targetName' references missing/invalid XCConfigurationList $listId"
-            continue
-        }
-        val configsAssignments = list.assignments.filter { it.name == "buildConfigurations" }
-        val value = configsAssignments.singleOrNull()?.tokens
-        if (value == null) {
-            errors += "application target '$targetName' has an invalid buildConfigurations list"
-            continue
-        }
-        val parsedIds = parseFlatList(value, "application target '$targetName' buildConfigurations", PBX_ID)
-        if (parsedIds.error != null) {
-            errors += parsedIds.error
-            continue
-        }
-        val ids = parsedIds.values
-        if (ids.isEmpty() || ids.size != ids.distinct().size) {
-            errors += "application target '$targetName' has an empty or duplicate buildConfigurations list"
-            continue
-        }
-        ids.forEach { id ->
-            val config = graph.objects[id]
-            if (config == null || config.assignments.singleOrNull { it.name == "isa" }?.scalar() != "XCBuildConfiguration") {
-                errors += "application target '$targetName' references missing/invalid XCBuildConfiguration $id"
-            } else {
-                configSpans += config.span
-                owners.putIfAbsent(config.span, targetName)
-                config.assignments.singleOrNull { it.name == "name" }?.scalar()?.let { configurationNames[config.span] = it }
-            }
-        }
-    }
+    val targets = selected.map { (target, name) -> targetConfigurations(graph, target, name, errors) }
     if (errors.isNotEmpty()) return PbxTargetScopeResult(emptyList(), emptyList(), errors)
     return PbxTargetScopeResult(
-        configSpans.distinct().sortedBy { it.first },
+        targets.flatMap { it.configurations }.map { it.span }.distinct().sortedBy { it.first },
         selected.map { it.second },
         emptyList(),
-        configurationNames,
-        owners,
+        targets,
     )
 }
+
+/** Follows the configuration list of one target. A broken link is added to [errors]. */
+private fun targetConfigurations(
+    graph: ObjectGraph,
+    target: PbxObject,
+    targetName: String,
+    errors: MutableList<String>,
+): PbxTargetConfigurations {
+    val none = PbxTargetConfigurations(target.id, targetName, emptyList())
+    val listId = target.single("buildConfigurationList")?.scalar()
+    if (listId == null || !PBX_ID.matches(listId)) {
+        errors += "target '$targetName' does not have exactly one valid buildConfigurationList reference"
+        return none
+    }
+    val list = graph.objects[listId]
+    if (list?.isa != "XCConfigurationList") {
+        errors += "target '$targetName' references missing/invalid XCConfigurationList $listId"
+        return none
+    }
+    val value = list.single("buildConfigurations")?.tokens
+    if (value == null) {
+        errors += "target '$targetName' has an invalid buildConfigurations list"
+        return none
+    }
+    val parsedIds = parseFlatList(value, "target '$targetName' buildConfigurations", PBX_ID)
+    if (parsedIds.error != null) {
+        errors += parsedIds.error
+        return none
+    }
+    val ids = parsedIds.values
+    if (ids.isEmpty() || ids.size != ids.distinct().size) {
+        errors += "target '$targetName' has an empty or duplicate buildConfigurations list"
+        return none
+    }
+    val configurations = ids.mapNotNull { id ->
+        val config = graph.objects[id]
+        if (config?.isa != "XCBuildConfiguration") {
+            errors += "target '$targetName' references missing/invalid XCBuildConfiguration $id"
+            null
+        } else {
+            PbxConfiguration(targetName, config.single("name")?.scalar(), config.span)
+        }
+    }
+    return PbxTargetConfigurations(target.id, targetName, configurations)
+}
+
+/**
+ * Finds the targets whose settings depend on each selected application.
+ *
+ * Embedded bundles are extensions, App Clips and watch apps that the application depends on
+ * or copies into itself, and the ones inside those. A target that is selected itself is left out.
+ */
+private fun relatedTargetsFromGraph(
+    graph: ObjectGraph,
+    applications: List<PbxTargetConfigurations>,
+): PbxRelatedTargetsResult {
+    val targets = graph.objects.values.filter { it.isa == "PBXNativeTarget" }
+    val byProduct = targets.mapNotNull { target -> target.single("productReference")?.scalar()?.let { it to target.id } }.toMap()
+
+    fun ids(owner: PbxObject, key: String): List<PbxObject> =
+        owner.single(key)?.let { parseFlatList(it.tokens, key).values }.orEmpty().mapNotNull(graph.objects::get)
+
+    val dependencies = targets.associate { target ->
+        val declared = ids(target, "dependencies").mapNotNull { it.single("target")?.scalar() }
+        val copied = ids(target, "buildPhases")
+            .filter { it.isa == "PBXCopyFilesBuildPhase" }
+            .flatMap { ids(it, "files") }
+            .mapNotNull { it.single("fileRef")?.scalar()?.let(byProduct::get) }
+        target.id to (declared + copied).toSet()
+    }
+    val targetAttributes = graph.objects[graph.rootProjectId]?.single("attributes")
+        ?.dictionary("TargetAttributes")
+    val testedBy = targets.associate { it.id to targetAttributes?.dictionary(it.id)?.entry("TestTargetID")?.scalar() }
+
+    val selectedIds = applications.map { it.id }.toSet()
+    val errors = mutableListOf<String>()
+    fun configurationsOf(target: PbxObject) =
+        targetConfigurations(graph, target, target.single("name")?.scalar() ?: "<unnamed:${target.id}>", errors)
+
+    val related = applications.map { application ->
+        val embedded = linkedSetOf<String>()
+        val queue = ArrayDeque(listOf(application.id))
+        while (queue.isNotEmpty()) {
+            dependencies[queue.removeFirst()].orEmpty().forEach { id ->
+                val type = graph.objects[id]?.single("productType")?.scalar()
+                if (type != null && isEmbeddedBundle(type) && id !in selectedIds && embedded.add(id)) queue += id
+            }
+        }
+        val tests = targets.filter {
+            it.single("productType")?.scalar() == "com.apple.product-type.bundle.unit-test" &&
+                (testedBy[it.id] == application.id || application.id in dependencies[it.id].orEmpty())
+        }
+        PbxRelatedTargets(
+            application,
+            embedded.mapNotNull(graph.objects::get).map(::configurationsOf),
+            tests.map(::configurationsOf),
+        )
+    }
+    return PbxRelatedTargetsResult(related, errors.distinct())
+}
+
+/** True for a product with its own bundle id that must start with the id of the application around it. */
+private fun isEmbeddedBundle(productType: String): Boolean =
+    productType == APPLICATION_PRODUCT || productType.startsWith("$APPLICATION_PRODUCT.") || "extension" in productType
 
 /**
  * The PBXProject's own build configurations.

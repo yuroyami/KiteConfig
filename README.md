@@ -307,9 +307,11 @@ notifications or app groups, add the debug package to `google-services.json`,
 or list it in your deep-link files. Automatic signing in Xcode registers the
 new App ID by itself.
 
-On iOS the debug name is written as `PRODUCT_NAME`, which also renames the
-Swift module in `Debug`. If a test target uses `@testable import`, set
-`PRODUCT_MODULE_NAME` in the app target so the module keeps one name.
+On iOS the name is written as `PRODUCT_NAME`, which also renames the app bundle
+and the Swift module. This is true for the release name and for the debug name.
+KiteConfig updates `TEST_HOST` of your unit test targets. If a test target uses
+`@testable import`, set `PRODUCT_MODULE_NAME` in the app target so the module
+keeps one name.
 
 ## Build numbers
 

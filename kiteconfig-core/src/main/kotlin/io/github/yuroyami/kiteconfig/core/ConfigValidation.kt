@@ -24,6 +24,21 @@ public fun validateAppName(value: String): String {
     return value
 }
 
+/** The iOS app name is also the file name of the app bundle, so it allows less than [validateAppName]. */
+@InternalKiteCoreApi
+public fun validateAppleAppName(value: String): String {
+    validateAppName(value)
+    val problem = when {
+        '/' in value -> "contains \"/\""
+        value.startsWith('.') -> "starts with \".\""
+        else -> return value
+    }
+    throw KiteConfigException(
+        "The iOS app name \"${diagnosticSafeText(value, 255)}\" $problem. Xcode uses the name as a file name, " +
+            "which does not allow that. Set another name with ios { appName }, or with ios { debug { appName } } for the debug build.",
+    )
+}
+
 @InternalKiteCoreApi
 public fun validateAndroidApplicationId(value: String): String {
     val segments = value.split('.')

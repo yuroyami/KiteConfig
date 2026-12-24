@@ -23,6 +23,9 @@ public data class PbxConfigurationOverride(
     val appIconName: String? = null,
 )
 
+/** [text] as a build setting value. Xcode reads `$` as the start of a variable and `$$` as one dollar sign. */
+private fun xcodeSettingValue(text: String): String = text.replace("$", "$$")
+
 /** An optional setting is updated where it exists and never added. */
 private data class SettingRewrite(val key: String, val value: String, val required: Boolean = true) {
     val literal: String get() = "$key = ${pbxXcodeLiteral(value)};"
@@ -113,14 +116,14 @@ private fun validatePbxInputs(
 
     validate(marketingVersion, ::validateAppleMarketingVersion)
     validate(buildNumber, ::validateAppleBuildNumber)
-    validate(appName, ::validateAppName)
+    validate(appName, ::validateAppleAppName)
     validate(bundleId, ::validateAppleBundleId)
     validate(appIconName, ::validateIosAppIconName)
     configurationOverrides.forEach { (configuration, override) ->
         if (configuration.isBlank() || configuration.any(Char::isISOControl)) {
             add("build configuration names must be non-blank and free of control characters")
         }
-        validate(override.appName, ::validateAppName)
+        validate(override.appName, ::validateAppleAppName)
         validate(override.bundleId, ::validateAppleBundleId)
         validate(override.appIconName, ::validateIosAppIconName)
     }
@@ -137,6 +140,9 @@ private fun validatePbxInputs(
  * A setting that a selected configuration does not state is added to it. New projects
  * keep their name, id and versions in an `.xcconfig` file, and a value in the target
  * wins over that file. The two `INFOPLIST_KEY_` names are only updated where they exist.
+ *
+ * The bundles that the application embeds get the same versions, and their ids move with the
+ * application id. A unit test target follows a new application name in its `TEST_HOST`.
  *
  * [configurationOverrides] give the configurations they name their own values,
  * such as `Debug`. Naming a configuration the target does not have is an error.
@@ -172,33 +178,39 @@ public fun rewritePbxproj(
     fun settingRewrites(override: PbxConfigurationOverride?): List<SettingRewrite> = buildList {
         if (marketingVersion != null) add(SettingRewrite("MARKETING_VERSION", marketingVersion))
         if (buildNumber != null) add(SettingRewrite("CURRENT_PROJECT_VERSION", buildNumber))
-        (override?.appName ?: appName)?.let { name ->
+        (override?.appName ?: appName)?.let(::xcodeSettingValue)?.let { name ->
             add(SettingRewrite("PRODUCT_NAME", name))
             // A project with a source Info.plist does not need these two.
             add(SettingRewrite("INFOPLIST_KEY_CFBundleDisplayName", name, required = false))
             add(SettingRewrite("INFOPLIST_KEY_CFBundleName", name, required = false))
         }
-        (override?.bundleId ?: bundleId)?.let { add(SettingRewrite("PRODUCT_BUNDLE_IDENTIFIER", it)) }
+        (override?.bundleId ?: bundleId)?.let { add(SettingRewrite(BUNDLE_ID, it)) }
         (override?.appIconName ?: appIconName)?.let { add(SettingRewrite("ASSETCATALOG_COMPILER_APPICON_NAME", it)) }
     }
 
-    /** Plans one setting that exists once. The same value in another spelling stays as it is. */
-    fun planSetting(rewrite: SettingRewrite, location: PbxSettingLocation) {
-        if (location.scalarValue(original) == rewrite.value) return
-        replacements += TextReplacement(location.assignmentRange, rewrite.literal)
-        changedKeys += rewrite.key
-    }
-
-    /** Plans [rewrites] for one configuration: changes what exists and adds the required settings that do not. */
+    /**
+     * Plans [rewrites] for one configuration: changes what exists and adds the required settings that do not.
+     * The same value in another spelling stays as it is.
+     */
     fun planSettings(rewrites: List<SettingRewrite>, settings: PbxBuildSettings, label: String) {
         val missing = mutableListOf<SettingRewrite>()
         rewrites.forEach { rewrite ->
             val matches = settings.named(rewrite.key)
             when {
-                matches.size == 1 -> planSetting(rewrite, matches.single())
                 matches.size > 1 -> errors += "$label has ${matches.size} ${rewrite.key} assignments"
+                matches.size == 1 -> if (matches.single().scalarValue(original) != rewrite.value) {
+                    replacements += TextReplacement(matches.single().assignmentRange, rewrite.literal)
+                    changedKeys += rewrite.key
+                }
                 rewrite.required -> missing += rewrite
             }
+            // Xcode prefers KEY[sdk=iphoneos*] to the plain key, so such an entry can hide the new value.
+            settings.assignments
+                .filter { it.key.startsWith("${rewrite.key}[") && it.scalarValue(original) != rewrite.value }
+                .forEach { variant ->
+                    warnings += "$label also sets ${diagnosticSafeText(variant.key)}, which wins over ${rewrite.key} " +
+                        "where its condition is true. KiteConfig does not change it. Remove it in Xcode, or correct its value."
+                }
         }
         if (missing.isEmpty()) return
         replacements += insertionsFor(original, settings, missing.associate { it.key to it.literal })
@@ -211,7 +223,7 @@ public fun rewritePbxproj(
         errors += scope.errors
         selectedTargets = scope.targetNames
         if (errors.isEmpty() && configurationOverrides.isNotEmpty()) {
-            val present = scope.configurationNames.values.toSet()
+            val present = scope.targets.flatMap { it.configurations }.mapNotNull { it.name }.toSet()
             val missing = configurationOverrides.keys.filterNot { it in present }
             if (missing.isNotEmpty()) {
                 errors += "selected application target(s) have no build configuration named " +
@@ -219,13 +231,45 @@ public fun rewritePbxproj(
                     "; ios { debug { configurations(...) } } must name configurations that exist"
             }
         }
-        if (errors.isEmpty()) {
-            val located = analysis.locateBuildSettings(scope.spans)
+        val related = if (errors.isEmpty()) analysis.relatedTargets(scope.targets) else PbxRelatedTargetsResult(emptyList(), emptyList())
+        errors += related.errors
+        val planned = linkedSetOf<IntRange>()
+        fun List<PbxTargetConfigurations>.plan(action: (PbxConfiguration, PbxBuildSettings) -> Unit) {
+            val configurations = flatMap { it.configurations }.filter { planned.add(it.span) }
+            val located = analysis.locateBuildSettings(configurations.map { it.span })
             errors += located.errors
-            if (errors.isEmpty()) {
-                for ((configSpan, settings) in located.byConfig) {
-                    val override = scope.configurationNames[configSpan]?.let(configurationOverrides::get)
-                    planSettings(settingRewrites(override), settings, scope.label(configSpan))
+            if (errors.isEmpty()) configurations.forEach { action(it, located.byConfig.getValue(it.span)) }
+        }
+        if (errors.isEmpty()) {
+            scope.targets.plan { configuration, settings ->
+                planSettings(settingRewrites(configurationOverrides[configuration.name]), settings, configuration.label)
+            }
+        }
+        if (errors.isEmpty()) {
+            related.targets.forEach { group ->
+                val application = analysis.locateBuildSettings(group.application.configurations.map { it.span }).byConfig
+                val oldSettings = group.application.configurations.associate { it.name to application.getValue(it.span) }
+                group.embedded.plan { configuration, settings ->
+                    val rewrites = buildList {
+                        if (marketingVersion != null) add(SettingRewrite("MARKETING_VERSION", marketingVersion))
+                        if (buildNumber != null) add(SettingRewrite("CURRENT_PROJECT_VERSION", buildNumber))
+                        val newId = configurationOverrides[configuration.name]?.bundleId ?: bundleId
+                        if (newId != null) {
+                            val oldId = oldSettings[configuration.name]?.value(original, BUNDLE_ID)
+                            addAll(embeddedIdRewrites(original, settings, configuration.label, oldId, newId, warnings))
+                        }
+                    }
+                    planSettings(rewrites, settings, configuration.label)
+                }
+                group.tests.plan { configuration, settings ->
+                    val newName = configurationOverrides[configuration.name]?.appName ?: appName
+                    val owner = oldSettings[configuration.name]
+                    if (newName != null && owner != null) {
+                        val rewrites = testHostRewrites(
+                            original, settings, configuration.label, owner, group.application.name, newName, warnings,
+                        )
+                        planSettings(rewrites, settings, configuration.label)
+                    }
                 }
             }
         }
@@ -264,6 +308,85 @@ public fun rewritePbxproj(
         updated = updated.replaceRange(replacement.range, replacement.text)
     }
     return PbxprojResult(updated, warnings.distinct(), emptyList(), selectedTargets, changedKeys)
+}
+
+private const val BUNDLE_ID = "PRODUCT_BUNDLE_IDENTIFIER"
+
+/** The value of [key] when the dictionary states it once and as plain text. */
+private fun PbxBuildSettings.value(text: String, key: String): String? = named(key).singleOrNull()?.scalarValue(text)
+
+/**
+ * Moves the ids of an embedded bundle along with the id of its application.
+ *
+ * Apple requires that the id of an embedded bundle starts with the id of the application,
+ * so the part up to [oldId] becomes [newId]. An id with another prefix gives a warning.
+ */
+private fun embeddedIdRewrites(
+    text: String,
+    settings: PbxBuildSettings,
+    label: String,
+    oldId: String?,
+    newId: String,
+    warnings: MutableList<String>,
+): List<SettingRewrite> = buildList {
+    // The longest prefix wins: com.a.debug.Widget belongs to com.a.debug and not to com.a.
+    val parents = listOfNotNull(newId, oldId).sortedByDescending { it.length }
+    val current = settings.value(text, BUNDLE_ID)
+    val parent = current?.let { id -> parents.firstOrNull { id.startsWith("$it.") } }
+    when {
+        parent != null -> add(SettingRewrite(BUNDLE_ID, newId + current.removePrefix(parent)))
+        current != null && '$' !in current -> warnings +=
+            "$label has the bundle id ${diagnosticSafeText(current)}, which does not start with the application id $newId. " +
+                "Xcode refuses to embed it. Correct the id in Xcode."
+        // The id comes from a variable or from an xcconfig file, so only a new application id can break it.
+        oldId != newId -> warnings +=
+            "$label does not state its bundle id as plain text. Check that it starts with the new application id $newId."
+    }
+    val companionKey = "INFOPLIST_KEY_WKCompanionAppBundleIdentifier"
+    if (oldId != null && settings.value(text, companionKey) == oldId) add(SettingRewrite(companionKey, newId))
+}
+
+private val TEST_HOST_PATH = Regex("(.*/)?([^/]+)\\.app/(.*/)?([^/]+)")
+
+/** The settings that give the product another file name than `PRODUCT_NAME`. */
+private val PRODUCT_FILE_KEYS = listOf("EXECUTABLE_NAME", "EXECUTABLE_PREFIX", "EXECUTABLE_SUFFIX", "WRAPPER_NAME")
+
+/**
+ * Points a unit test target at the application under its new name.
+ *
+ * Xcode writes the product name twice into `TEST_HOST`: in the bundle name and in the executable name.
+ */
+private fun testHostRewrites(
+    text: String,
+    settings: PbxBuildSettings,
+    label: String,
+    application: PbxBuildSettings,
+    applicationName: String,
+    newName: String,
+    warnings: MutableList<String>,
+): List<SettingRewrite> = buildList {
+    if (PRODUCT_FILE_KEYS.any { application.named(it).isNotEmpty() }) return@buildList
+    val newProduct = xcodeSettingValue(newName)
+    val oldProduct = when (val value = application.value(text, "PRODUCT_NAME")) {
+        "$(TARGET_NAME)", "\${TARGET_NAME}" -> xcodeSettingValue(applicationName)
+        else -> value
+    }
+    listOf("TEST_HOST", "BUNDLE_LOADER").forEach { key ->
+        val match = settings.value(text, key)?.let(TEST_HOST_PATH::matchEntire) ?: return@forEach
+        val (start, bundle, folder, executable) = match.destructured
+        when {
+            // $(PRODUCT_NAME) follows by itself.
+            bundle == newProduct || "$(" in bundle || "\${" in bundle -> {}
+            // Without a plain old name, the test target is still a test of this application only.
+            oldProduct == null || '$' in oldProduct.replace("$$", "") || bundle == oldProduct -> {
+                val newExecutable = if (executable == bundle) newProduct else executable
+                add(SettingRewrite(key, "$start$newProduct.app/$folder$newExecutable"))
+            }
+            else -> warnings +=
+                "$label has a $key that names ${diagnosticSafeText(bundle)}.app, but the application is $newProduct.app. " +
+                    "Correct $key in Xcode, or the tests cannot start."
+        }
+    }
 }
 
 /** Null when Xcode could read the assignment differently. An escape in the key could spell another key. */

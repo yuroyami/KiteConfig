@@ -30,10 +30,48 @@ class PbxprojRewriteTest {
     }
 
     @Test
-    fun `dollar in app name does not crash and stays literal`() {
-        // The bug: replace(Regex, String) treats $ as a group reference and throws.
-        val r = rewritePbxproj(sample, null, null, "Cost\$ Money", null, null)
-        assertTrue(r.text.contains("PRODUCT_NAME = \"Cost\$ Money\";"), r.text)
+    fun `a dollar sign in the app name is written so that Xcode reads it as text`() {
+        // Xcode reads $A as a variable and $$ as one dollar sign.
+        val r = rewritePbxproj(sample, null, null, "A\$AP \$(X)", null, null)
+
+        assertTrue(r.errors.isEmpty(), r.errors.toString())
+        listOf("PRODUCT_NAME", "INFOPLIST_KEY_CFBundleDisplayName", "INFOPLIST_KEY_CFBundleName").forEach { key ->
+            assertTrue(r.text.contains("$key = \"A\$\$AP \$\$(X)\";"), r.text)
+        }
+        assertEquals(r.text, rewritePbxproj(r.text, null, null, "A\$AP \$(X)", null, null).text)
+    }
+
+    @Test
+    fun `an app name that cannot be a file name is refused with the character`() {
+        listOf("AC/DC" to "contains \"/\"", ".Hidden" to "starts with \".\"").forEach { (name, problem) ->
+            val release = rewritePbxproj(sample, null, null, name, null, null)
+            assertEquals(sample, release.text)
+            assertTrue(release.errors.single().contains(problem), release.errors.toString())
+
+            val debug = rewritePbxproj(
+                sample, null, null, "App", null, null,
+                configurationOverrides = mapOf("Debug" to PbxConfigurationOverride(appName = name)),
+            )
+            assertTrue(debug.errors.single().contains(problem), debug.errors.toString())
+        }
+    }
+
+    @Test
+    fun `a conditional setting that hides the new value gives one warning`() {
+        val original = twoConfigurationProject(
+            "PRODUCT_BUNDLE_IDENTIFIER = com.old.id; \"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]\" = com.old.id;",
+            "PRODUCT_BUNDLE_IDENTIFIER = com.old.id; \"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]\" = com.new.id;",
+        )
+
+        val r = rewritePbxproj(original, null, null, null, "com.new.id", null)
+
+        assertTrue(r.errors.isEmpty(), r.errors.toString())
+        // Release already has the right value for that SDK.
+        val warning = r.warnings.single()
+        listOf("target 'App'", "configuration 'Debug'", "PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]").forEach {
+            assertTrue(warning.contains(it), warning)
+        }
+        assertTrue(r.text.contains("\"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]\" = com.old.id;"), r.text)
     }
 
     @Test
