@@ -15,8 +15,24 @@ private data class PodDeclaration(
         get() = match.groupValues[2] == match.groupValues[4] && match.groupValues[6] == match.groupValues[9]
 }
 
+/** A place that still names the old module after a rewrite. [line] counts from 1. */
 @InternalKiteCoreApi
-public data class PodfileRewriteResult(val matchingCount: Int, val text: String)
+public data class ModuleReference(val line: Int, val text: String)
+
+@InternalKiteCoreApi
+public data class PodfileRewriteResult(
+    val matchingCount: Int,
+    val text: String,
+    val leftovers: List<ModuleReference> = emptyList(),
+)
+
+private fun lineNumber(text: String, offset: Int): Int = text.substring(0, offset).count { it == '\n' } + 1
+
+private fun referenceAt(text: String, offset: Int): ModuleReference {
+    val start = text.lastIndexOf('\n', offset - 1) + 1
+    val end = text.indexOf('\n', offset).let { if (it < 0) text.length else it }
+    return ModuleReference(lineNumber(text, start), diagnosticSafeText(text.substring(start, end).trim(), 160))
+}
 
 private fun podDeclarations(text: String, executableLineStarts: Set<Int>): List<PodDeclaration> =
     POD_LINE.findAll(text)
@@ -27,10 +43,10 @@ private fun podDeclarations(text: String, executableLineStarts: Set<Int>): List<
 
 @InternalKiteCoreApi
 public fun planPodfileRewrite(text: String, oldName: String, newName: String): PodfileRewriteResult {
+    if (!text.contains(oldName, ignoreCase = true)) return PodfileRewriteResult(0, text)
     val executableLineStarts = rubyExecutableLineStarts(text)
     val declarations = podDeclarations(text, executableLineStarts)
     val matching = declarations.filter { it.name == oldName && it.pathTail == oldName }
-    if (matching.isEmpty()) return PodfileRewriteResult(0, text)
     var updated = text
     matching.asReversed().forEach { declaration ->
         val match = declaration.match
@@ -39,7 +55,26 @@ public fun planPodfileRewrite(text: String, oldName: String, newName: String): P
             match.groupValues[9] + match.groupValues[10]
         updated = updated.replaceRange(match.range, replacement)
     }
-    return PodfileRewriteResult(matching.size, updated)
+    // A replacement changes no line break, so a line keeps its number.
+    return PodfileRewriteResult(matching.size, updated, podLeftovers(updated, oldName, newName))
+}
+
+private val POD_STATEMENT = Regex("""(?m)^[ \t]*pod\b(?:[^\r\n]*,[ \t]*\r?\n)*[^\r\n]*""")
+private val RUBY_STRING = Regex("""(['"])([^'"\r\n]*)\1""")
+
+/** The pod statements that still name the old pod, for example because they have options. */
+private fun podLeftovers(text: String, oldName: String, newName: String): List<ModuleReference> {
+    val executableLineStarts = rubyExecutableLineStarts(text)
+    return POD_STATEMENT.findAll(text)
+        .filter { it.range.first in executableLineStarts }
+        .filter { statement ->
+            RUBY_STRING.findAll(statement.value).any { string ->
+                val name = string.groupValues[2].trimEnd('/').substringAfterLast('/')
+                name.equals(oldName, ignoreCase = true) && name != newName
+            }
+        }
+        .map { referenceAt(text, it.range.first) }
+        .toList()
 }
 
 private data class RubyHeredoc(val delimiter: String, val allowsIndent: Boolean)
@@ -66,11 +101,13 @@ private fun rubyExecutableLineStarts(text: String): Set<Int> {
     var embeddedDocumentation = false
     var dataSection = false
     var lineStart = 0
+    var openedAt = 0
 
     while (lineStart <= text.length) {
         val newline = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
         val lineEnd = if (newline > lineStart && text[newline - 1] == '\r') newline - 1 else newline
         val line = text.substring(lineStart, lineEnd)
+        if (literal == null && heredoc == null && !embeddedDocumentation) openedAt = lineStart
 
         when {
             dataSection -> Unit
@@ -101,9 +138,9 @@ private fun rubyExecutableLineStarts(text: String): Set<Int> {
         lineStart = newline + 1
     }
 
-    require(!embeddedDocumentation) { "Podfile contains an unterminated =begin/=end documentation block" }
-    require(literal == null) { "Podfile contains an unterminated quoted or delimited literal" }
-    require(heredoc == null && pendingHeredocs.isEmpty()) { "Podfile contains an unterminated heredoc" }
+    require(!embeddedDocumentation) { "line ${lineNumber(text, openedAt)}: Podfile contains an unterminated =begin/=end documentation block" }
+    require(literal == null) { "line ${lineNumber(text, openedAt)}: Podfile contains an unterminated quoted or delimited literal" }
+    require(heredoc == null && pendingHeredocs.isEmpty()) { "line ${lineNumber(text, openedAt)}: Podfile contains an unterminated heredoc" }
     return executable
 }
 
@@ -255,162 +292,189 @@ public fun requireSwiftModuleIdentifier(value: String, label: String = "module n
     }
 }
 
+/** The Swift source after the rewrite, and the lines that still name the old module. */
+@InternalKiteCoreApi
+public data class SwiftRewriteResult(val text: String, val leftovers: List<ModuleReference>)
+
 /**
  * Rewrite exact plain `import OldModule` statements that occur in Swift code.
- * A conservative lexer masks line comments, nested block comments, normal and
- * multiline strings, raw strings, and extended regex literals before imports
- * are located. Import-looking text in those regions is therefore never changed.
+ *
+ * Text inside comments, strings and regex literals is never changed. Another form that names the
+ * module, such as an import with an attribute, `canImport` or a qualified type, is reported in
+ * [SwiftRewriteResult.leftovers]. A file without any of these forms is not scanned at all.
  */
 @InternalKiteCoreApi
-public fun rewriteSwiftImport(text: String, oldName: String, newName: String): String {
+public fun planSwiftRewrite(text: String, oldName: String, newName: String): SwiftRewriteResult {
     requireSwiftModuleIdentifier(oldName, "old shared module name")
     requireSwiftModuleIdentifier(newName, "new shared module name")
+    val name = Regex.escape(oldName)
+    val plainImport = Regex("(?m)^([ \\t]*import[ \\t]+)$name([ \\t]*)$")
+    // A variable can have the name of the module, so only a name with a type after it counts.
+    val otherForm = Regex(
+        "(?m)\\bimport[ \\t]+(?:[a-z]+[ \\t]+)?$name\\b|\\bcanImport[ \\t]*\\([ \\t]*$name\\b|(?<![\\w.])$name\\.[A-Z]",
+    )
+    if (!plainImport.containsMatchIn(text) && !otherForm.containsMatchIn(text)) {
+        return SwiftRewriteResult(text, emptyList())
+    }
     val codeMask = swiftCodeMask(text)
-    val regex = Regex("(?m)^([ \\t]*import[ \\t]+)${Regex.escape(oldName)}([ \\t]*)$")
-    val ranges = regex.findAll(codeMask).map { match ->
-        val prefixLength = match.groupValues[1].length
-        (match.range.first + prefixLength) until (match.range.first + prefixLength + oldName.length)
-    }.toList()
     var updated = text
-    ranges.asReversed().forEach { updated = updated.replaceRange(it, newName) }
-    return updated
+    var updatedMask = codeMask
+    plainImport.findAll(codeMask).toList().asReversed().forEach { match ->
+        val start = match.range.first + match.groupValues[1].length
+        updated = updated.replaceRange(start, start + oldName.length, newName)
+        updatedMask = updatedMask.replaceRange(start, start + oldName.length, newName)
+    }
+    val leftovers = otherForm.findAll(updatedMask).map { referenceAt(updated, it.range.first) }.distinct().toList()
+    return SwiftRewriteResult(updated, leftovers)
+}
+
+/** A literal, a comment or an interpolation that is open at some point of the scan. */
+private sealed class SwiftRegion(val start: Int) {
+    class Comment(start: Int, var depth: Int = 1) : SwiftRegion(start)
+    class Text(start: Int, hashes: Int, val multiline: Boolean) : SwiftRegion(start) {
+        val closing = "\"".repeat(if (multiline) 3 else 1) + "#".repeat(hashes)
+        val escape = "\\" + "#".repeat(hashes)
+    }
+    class Pattern(start: Int, hashes: Int) : SwiftRegion(start) {
+        val closing = "/" + "#".repeat(hashes)
+    }
+    /** The code between the parentheses of a string interpolation. */
+    class Interpolation(start: Int, var parentheses: Int = 1) : SwiftRegion(start)
 }
 
 /** Same length/newlines as [text]; non-code characters are replaced with spaces. */
 private fun swiftCodeMask(text: String): String {
     val mask = text.toCharArray()
-    fun hide(index: Int) {
-        if (mask[index] != '\n' && mask[index] != '\r') mask[index] = ' '
-    }
-
+    val regions = ArrayDeque<SwiftRegion>()
     var i = 0
-    var blockDepth = 0
-    var stringHashes = -1
-    var stringClosing = ""
-    var stringEscapePrefix = ""
-    var regexHashes = -1
-    var regexClosing = ""
 
-    fun beginString(hashes: Int, multiline: Boolean) {
-        require(hashes <= MAX_SWIFT_EXTENDED_LITERAL_HASHES) {
-            "Swift extended literal delimiters with more than $MAX_SWIFT_EXTENDED_LITERAL_HASHES hashes " +
-                "are outside this migration parser's bounded grammar"
+    fun hide(count: Int) {
+        repeat(count) {
+            if (i < text.length) {
+                if (mask[i] != '\n' && mask[i] != '\r') mask[i] = ' '
+                i++
+            }
         }
-        stringHashes = hashes
-        stringClosing = "\"".repeat(if (multiline) 3 else 1) + "#".repeat(hashes)
-        stringEscapePrefix = "\\" + "#".repeat(hashes)
     }
-
-    fun beginRegex(hashes: Int) {
-        require(hashes in 1..MAX_SWIFT_EXTENDED_LITERAL_HASHES) {
-            "Swift extended regex delimiters must use 1..$MAX_SWIFT_EXTENDED_LITERAL_HASHES hashes"
+    fun unterminated(region: SwiftRegion): Nothing {
+        val what = when (region) {
+            is SwiftRegion.Comment -> "block comment"
+            is SwiftRegion.Text -> "string literal"
+            is SwiftRegion.Pattern -> "extended regex literal"
+            is SwiftRegion.Interpolation -> "string interpolation"
         }
-        regexHashes = hashes
-        regexClosing = "/" + "#".repeat(hashes)
+        throw IllegalArgumentException("line ${lineNumber(text, region.start)}: Swift source contains an unterminated $what")
     }
 
     while (i < text.length) {
-        if (blockDepth > 0) {
-            when {
-                text.startsWith("/*", i) -> {
-                    hide(i); if (i + 1 < text.length) hide(i + 1)
-                    blockDepth++; i += 2
+        val region = regions.lastOrNull()
+        when (region) {
+            is SwiftRegion.Comment -> {
+                when {
+                    text.startsWith("/*", i) -> { region.depth++; hide(2) }
+                    text.startsWith("*/", i) -> { region.depth--; hide(2) }
+                    else -> hide(1)
                 }
-                text.startsWith("*/", i) -> {
-                    hide(i); if (i + 1 < text.length) hide(i + 1)
-                    blockDepth--; i += 2
-                }
-                else -> { hide(i); i++ }
+                if (region.depth == 0) regions.removeLast()
+                continue
             }
-            continue
-        }
-
-        if (stringHashes >= 0) {
-            if (text.startsWith(stringEscapePrefix, i) && i + stringEscapePrefix.length < text.length) {
-                // A Swift escape consumes the next scalar. In particular, the
-                // first quote in \""" / \#"""# is escaped and therefore cannot
-                // begin the closing delimiter.
-                val escapedLength = stringEscapePrefix.length + 1
-                repeat(escapedLength) { hide(i + it) }
-                i += escapedLength
-            } else if (text.startsWith(stringClosing, i)) {
-                repeat(stringClosing.length) { hide(i + it) }
-                i += stringClosing.length
-                stringHashes = -1
-                stringClosing = ""
-                stringEscapePrefix = ""
-            } else {
-                hide(i); i++
-            }
-            continue
-        }
-
-        if (regexHashes >= 0) {
-            when {
-                text[i] == '\\' -> {
-                    // Regex escapes consume the following UTF-16 unit. This is
-                    // enough to keep an escaped slash from being mistaken for
-                    // the closing /#...# delimiter; the parser remains
-                    // deliberately lexical rather than interpreting regexes.
-                    hide(i)
-                    i++
-                    if (i < text.length) {
-                        hide(i)
-                        i++
+            is SwiftRegion.Text -> {
+                when {
+                    text.startsWith(region.escape + "(", i) -> {
+                        regions += SwiftRegion.Interpolation(i)
+                        hide(region.escape.length + 1)
                     }
+                    // A Swift escape consumes the next character. The first quote in \""" / \#"""#
+                    // is escaped and therefore cannot begin the closing delimiter.
+                    text.startsWith(region.escape, i) -> hide(region.escape.length + 1)
+                    text.startsWith(region.closing, i) -> { hide(region.closing.length); regions.removeLast() }
+                    !region.multiline && text[i] == '\n' -> unterminated(region)
+                    else -> hide(1)
                 }
-                text.startsWith(regexClosing, i) -> {
-                    repeat(regexClosing.length) { hide(i + it) }
-                    i += regexClosing.length
-                    regexHashes = -1
-                    regexClosing = ""
-                }
-                else -> {
-                    hide(i)
-                    i++
-                }
+                continue
             }
-            continue
+            is SwiftRegion.Pattern -> {
+                when {
+                    text[i] == '\\' -> hide(2)
+                    text.startsWith(region.closing, i) -> { hide(region.closing.length); regions.removeLast() }
+                    else -> hide(1)
+                }
+                continue
+            }
+            else -> Unit
         }
 
+        if (region is SwiftRegion.Interpolation) {
+            if (text[i] == '(') region.parentheses++
+            if (text[i] == ')' && --region.parentheses == 0) {
+                hide(1)
+                regions.removeLast()
+                continue
+            }
+        }
+        var next = i
+        while (next < text.length && text[next] == '#') next++
+        val hashes = next - i
         when {
-            text.startsWith("//", i) -> {
-                while (i < text.length && text[i] != '\n' && text[i] != '\r') { hide(i); i++ }
+            text.startsWith("//", i) -> while (i < text.length && text[i] != '\n' && text[i] != '\r') hide(1)
+            text.startsWith("/*", i) -> { regions += SwiftRegion.Comment(i); hide(2) }
+            text.startsWith("\"", next) -> {
+                requireBoundedHashes(hashes)
+                val multiline = text.startsWith("\"\"\"", next)
+                regions += SwiftRegion.Text(i, hashes, multiline)
+                hide(hashes + if (multiline) 3 else 1)
             }
-            text.startsWith("/*", i) -> {
-                hide(i); hide(i + 1); blockDepth = 1; i += 2
+            hashes > 0 && text.startsWith("/", next) -> {
+                requireBoundedHashes(hashes)
+                regions += SwiftRegion.Pattern(i, hashes)
+                hide(hashes + 1)
             }
-            text[i] == '"' -> {
-                val triple = text.startsWith("\"\"\"", i)
-                val count = if (triple) 3 else 1
-                beginString(hashes = 0, multiline = triple)
-                repeat(count) { hide(i + it) }
-                i += count
-            }
-            text[i] == '#' -> {
-                var hashes = 0
-                while (i + hashes < text.length && text[i + hashes] == '#') hashes++
-                val quote = i + hashes
-                if (quote < text.length && text[quote] == '"') {
-                    val triple = text.startsWith("\"\"\"", quote)
-                    val count = hashes + if (triple) 3 else 1
-                    beginString(hashes = hashes, multiline = triple)
-                    repeat(count) { hide(i + it) }
-                    i += count
-                } else if (quote < text.length && text[quote] == '/') {
-                    val count = hashes + 1
-                    beginRegex(hashes)
-                    repeat(count) { hide(i + it) }
-                    i += count
-                } else i++
-            }
-            else -> i++
+            text[i] == '/' -> bareRegexLength(text, mask, i)?.let(::hide) ?: i++
+            else -> i += maxOf(1, hashes)
         }
     }
-    require(blockDepth == 0) { "Swift source contains an unterminated block comment" }
-    require(stringHashes < 0) { "Swift source contains an unterminated string literal" }
-    require(regexHashes < 0) { "Swift source contains an unterminated extended regex literal" }
+    regions.lastOrNull()?.let(::unterminated)
     return String(mask)
 }
+
+private fun requireBoundedHashes(hashes: Int) = require(hashes <= MAX_SWIFT_EXTENDED_LITERAL_HASHES) {
+    "Swift extended literal delimiters with more than $MAX_SWIFT_EXTENDED_LITERAL_HASHES hashes " +
+        "are outside this migration parser's bounded grammar"
+}
+
+/**
+ * The length of the `/regex/` literal at [start], or null when the slash is an operator.
+ *
+ * Swift has the same question. The slash opens a literal when no value stands before it, the next
+ * character is no space, and the line has a closing slash.
+ */
+private fun bareRegexLength(text: String, mask: CharArray, start: Int): Int? {
+    val following = text.getOrNull(start + 1) ?: return null
+    if (following.isWhitespace() || following == ')' || following == ',') return null
+    var before = start - 1
+    while (before >= 0 && (mask[before] == ' ' || mask[before] == '\t')) before--
+    val previous = if (before < 0) '\n' else mask[before]
+    // A string or a comment is hidden, so its last character is read from the source.
+    if (before < start - 1 && text[start - 1].let { it == '"' || it == '#' }) return null
+    if (previous.isLetterOrDigit() || previous == '_') {
+        var wordStart = before
+        while (wordStart > 0 && (mask[wordStart - 1].isLetterOrDigit() || mask[wordStart - 1] == '_')) wordStart--
+        if (String(mask, wordStart, before - wordStart + 1) !in SWIFT_REGEX_PREFIX_KEYWORDS) return null
+    } else if (previous in ")]}\"`" ) {
+        return null
+    }
+    var i = start + 1
+    while (i < text.length && text[i] != '\n' && text[i] != '\r') {
+        when (text[i]) {
+            '\\' -> i++
+            '/' -> return i - start + 1
+        }
+        i++
+    }
+    return null
+}
+
+private val SWIFT_REGEX_PREFIX_KEYWORDS =
+    setOf("await", "case", "else", "if", "in", "is", "return", "throw", "try", "where", "while", "yield")
 
 private const val MAX_SWIFT_EXTENDED_LITERAL_HASHES = 256

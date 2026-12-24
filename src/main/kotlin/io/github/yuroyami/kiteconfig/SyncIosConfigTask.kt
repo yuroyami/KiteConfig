@@ -3,18 +3,21 @@ package io.github.yuroyami.kiteconfig
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_COLORSET
 import io.github.yuroyami.kiteconfig.core.IOS_SPLASH_IMAGESET
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
+import io.github.yuroyami.kiteconfig.core.ModuleReference
 import io.github.yuroyami.kiteconfig.core.PbxConfigurationOverride
 import io.github.yuroyami.kiteconfig.core.PlannedTextChange
 import io.github.yuroyami.kiteconfig.core.PlistSanitizeResult
 import io.github.yuroyami.kiteconfig.core.Utf8FileSnapshot
 import io.github.yuroyami.kiteconfig.core.applyTextRewritePlan
 import io.github.yuroyami.kiteconfig.core.iosAppIconCatalogName
+import io.github.yuroyami.kiteconfig.core.iosDeploymentTargetFrom
 import io.github.yuroyami.kiteconfig.core.iosSplashCatalogIdentity
 import io.github.yuroyami.kiteconfig.core.iosSplashManifestFile
 import io.github.yuroyami.kiteconfig.core.iosSplashOwnedPaths
 import io.github.yuroyami.kiteconfig.core.mergeIosSplashLaunchScreen
 import io.github.yuroyami.kiteconfig.core.parseIosSplashColor
 import io.github.yuroyami.kiteconfig.core.planPodfileRewrite
+import io.github.yuroyami.kiteconfig.core.planSwiftRewrite
 import io.github.yuroyami.kiteconfig.core.planTextChange
 import io.github.yuroyami.kiteconfig.core.readBoundedLogoPng
 import io.github.yuroyami.kiteconfig.core.readUtf8SnapshotStrict
@@ -23,7 +26,7 @@ import io.github.yuroyami.kiteconfig.core.renderIosSplashAssets
 import io.github.yuroyami.kiteconfig.core.requireContainedPath
 import io.github.yuroyami.kiteconfig.core.requireSwiftModuleIdentifier
 import io.github.yuroyami.kiteconfig.core.rewritePbxproj
-import io.github.yuroyami.kiteconfig.core.rewriteSwiftImport
+import io.github.yuroyami.kiteconfig.core.validateUniversalAppIconDeploymentTarget
 import io.github.yuroyami.kiteconfig.core.writeIosSplashAssets
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -50,6 +53,7 @@ import java.util.EnumSet
 
 internal const val MAX_IOS_SWIFT_TRAVERSAL_DEPTH = 32
 internal const val MAX_IOS_SWIFT_TRAVERSAL_ENTRIES = 10_000
+private const val MAX_REPORTED_LEFTOVERS = 50
 internal const val MAX_IOS_TEXT_REWRITE_BATCH_BYTES = 256L * 1024L * 1024L
 
 private val IOS_SWIFT_PRUNED_DIRS = setOf(
@@ -477,6 +481,11 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         }.toSet()
         val snapshot = readUtf8SnapshotStrict(file)
         budget.recordSnapshot(snapshot, "iOS pbxproj")
+        // The icon installer runs after this task and asks the same. Asking here too keeps a
+        // project that cannot use the icon free of half an update.
+        if (propagateLogo.get()) {
+            iosDeploymentTargetFrom(snapshot.text, requestedTargets)?.let(::validateUniversalAppIconDeploymentTarget)
+        }
         val appIconName = if (propagateLogo.get()) {
             runCatching { iosAppIconCatalogName(appiconsetDir.asFile.get().name) }.getOrElse { failure ->
                 throw GradleException(diagnosticExceptionSummary(failure), failure)
@@ -544,6 +553,10 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         }
         if (oldName == newName) return
 
+        val leftovers = mutableListOf<String>()
+        fun note(relativePath: String, references: List<ModuleReference>) =
+            references.mapTo(leftovers) { "$relativePath:${it.line}: ${it.text}" }
+
         var podChanged = false
         val configuredPodfile = podfile.asFile.orNull
         if (configuredPodfile != null && configuredPodfile.exists()) {
@@ -554,7 +567,9 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
             }
             val snapshot = readUtf8SnapshotStrict(file)
             budget.recordSnapshot(snapshot, "iOS Podfile")
-            val podPlan = planPodfileRewrite(snapshot.text, oldName, newName)
+            val podPath = displayProjectPath(iosRoot, file)
+            val podPlan = scanned(podPath) { planPodfileRewrite(snapshot.text, oldName, newName) }
+            note(podPath, podPlan.leftovers)
             if (podPlan.matchingCount > 1) {
                 throw GradleException(
                     "Podfile contains ${podPlan.matchingCount} exact local-pod declarations for '$oldName'; " +
@@ -572,10 +587,20 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         var swiftChanged = 0
         swiftFiles.forEach { path ->
             val file = requireContainedPath(iosRoot, path.toFile())
-            val snapshot = readUtf8SnapshotStrict(file)
-            val relativePath = iosRoot.toPath().relativize(path).toString()
+            val relativePath = displayProjectPath(iosRoot, file)
+            val snapshot = try {
+                readUtf8SnapshotStrict(file)
+            } catch (failure: Exception) {
+                // An encoding that cannot be edited is no problem in a file that needs no edit.
+                if (file.length() <= MAX_IOS_TEXT_REWRITE_BATCH_BYTES && oldName !in file.readText(StandardCharsets.ISO_8859_1)) {
+                    return@forEach
+                }
+                throw GradleException("Cannot rename the shared module in $relativePath: ${failure.message}", failure)
+            }
             budget.recordSnapshot(snapshot, "Swift source $relativePath")
-            val updated = rewriteSwiftImport(snapshot.text, oldName, newName)
+            val result = scanned(relativePath) { planSwiftRewrite(snapshot.text, oldName, newName) }
+            note(relativePath, result.leftovers)
+            val updated = result.text
             budget.recordOutput(updated, "Swift source $relativePath")
             planTextChange(
                 iosRoot,
@@ -593,6 +618,26 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         } else {
             logger.info("[kiteConfig] Explicit shared-module migration '$oldName' -> '$newName' found no exact references.")
         }
+        if (leftovers.isNotEmpty()) {
+            val shown = leftovers.take(MAX_REPORTED_LEFTOVERS)
+            val more = (leftovers.size - shown.size).takeIf { it > 0 }?.let { "\n- and $it more" }.orEmpty()
+            logger.warn(
+                "[kiteConfig] renameSharedModule changes only plain imports and plain local pods. " +
+                    "These lines still name '$oldName', so change them by hand:\n- " +
+                    shown.joinToString("\n- ") + more,
+            )
+        }
+    }
+
+    /** Adds the file to an error of a source scanner, which knows only the line. */
+    private fun <T> scanned(relativePath: String, scan: () -> T): T = try {
+        scan()
+    } catch (failure: IllegalArgumentException) {
+        throw GradleException(
+            "Cannot rename the shared module in $relativePath, ${failure.message}. No files were changed. " +
+                "Rename the module by hand and remove ios { renameSharedModule(...) }, or correct this line.",
+            failure,
+        )
     }
 
     /** Everything the splash installer will write, rendered and checked but not yet on disk. */
