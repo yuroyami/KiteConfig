@@ -200,9 +200,17 @@ Set `ios.xcodeProject`, then run this command:
 ```
 
 The command writes `MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`, `PRODUCT_BUNDLE_IDENTIFIER` and the known regions into `project.pbxproj`.
-It keeps a backup next to the file, as `project.pbxproj.kiteconfig.bak`.
-It also creates a `.kiteconfig/` folder in the module, for a lock file.
-Add `*.kiteconfig.bak` and `.kiteconfig/` to your `.gitignore`.
+It keeps a backup of the first version in `.kiteconfig/recovery/text/` in the module.
+Version 3.3.0 and older wrote the backup next to the file, as `project.pbxproj.kiteconfig.bak`. If that file exists, it stays the only backup.
+It also creates a lock file in `.kiteconfig/`.
+Add these lines to your `.gitignore`:
+
+```gitignore
+**/.kiteconfig/recovery/
+**/.kiteconfig/**/*.lock
+*.kiteconfig.bak
+```
+
 Commit the changed `project.pbxproj`.
 
 ### Add the locales to Info.plist yourself

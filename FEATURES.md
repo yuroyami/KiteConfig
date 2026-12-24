@@ -744,11 +744,25 @@ fine they read as a failure.
 
 Recovery backups under `.kiteconfig/recovery` are a different matter: they are
 local safety copies of your pre-existing files, they can be large, and they are
-not worth committing.
+not worth committing. The same goes for the empty lock files beside the receipts,
+and for the `.kiteconfig.bak` files that versions up to 3.3.0 wrote beside your
+Xcode project and `Info.plist`.
 
 ```gitignore
-.kiteconfig/recovery/
+**/.kiteconfig/recovery/
+**/.kiteconfig/**/*.lock
+*.kiteconfig.bak
 ```
+
+**When git changes the icons or the receipt alone.** The two belong together, so
+the installer then refuses with the name of the file and of the receipt. For one
+file, delete that file and run the installer again. For many files, delete the
+receipt: the next run treats the files as yours, copies them to
+`.kiteconfig/recovery` and installs the current icons. After a merge conflict,
+take the icons and the receipt from the same side.
+
+Line ends do not matter. An XML or JSON file that git checked out with CRLF still
+matches its checksum.
 
 ### Legacy Android icon takeover
 
@@ -758,14 +772,21 @@ that the current installer will claim.
 
 The takeover:
 
-- is available only through an explicit task or the enabled installer
-  transaction;
+- is part of the installer, in the same transaction as the new icons, so a failed
+  install leaves the old icons in place;
 - requires a complete replacement icon;
-- records SHA-256 provenance before deleting the first candidate;
+- copies each file to `.kiteconfig/recovery` and records its SHA-256 before the
+  first change, unless `backups = false`;
 - shares the icon installer's ownership lock;
 - preserves current manifest-owned icons;
 - rolls back removed files if the batch cannot finish;
 - lists exact candidates without changing them when `dryRun = true`.
+
+An install that would change nothing ends after the checksums are compared. It
+renders nothing and prints nothing.
+
+The logo can come from another task, for example
+`foreground.set(renderLogo.flatMap { it.output })`. That task then runs first.
 
 ## Launch screens
 
@@ -846,15 +867,23 @@ a value differs.
 Every migration or installer follows these rules:
 
 - The capability stays off until you configure its block.
-- Ordinary build tasks do not depend on source-changing tasks.
+- Ordinary build tasks do not depend on source-changing tasks, unless
+  `autoApply` is on.
 - The complete operation is planned before the first source write.
 - User-owned text is read as strict UTF-8.
 - Paths must stay inside their declared roots.
 - Symlinks and special files are rejected.
-- Text changes use sibling staging and atomic replacement where supported.
+- Every file is staged beside its target and replaces it with one atomic rename.
+  The target path is never empty in between.
+- A batch of several files is not atomic. A killed process can leave some files
+  new and some old. The next run finishes the batch, and it puts back originals
+  that a stopped run of version 3.3.0 or older left hidden.
+- Cancelling a build does not cut a batch in half. It takes effect after the
+  batch.
 - Directory durability is attempted after replacement.
-- When `backups` is enabled, first-contact text recovery uses a write-once
-  `.kiteconfig.bak` copy.
+- When `backups` is enabled, first-contact text recovery uses a write-once copy
+  in `.kiteconfig/recovery/text`. A `.kiteconfig.bak` file that an older version
+  wrote beside the original stays valid, and no second copy is made.
 - Multi-file Apple work locks and stages the complete batch.
 - Source snapshots are checked again immediately before commit.
 - A later commit failure rolls back files already changed by that transaction.

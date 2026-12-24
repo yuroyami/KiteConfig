@@ -449,26 +449,35 @@ Every source change goes through the same rails:
 
 - **Ownership receipts.** Each installer records the files it created, with a
   checksum, under `.kiteconfig/`. A file whose checksum still matches may be
-  replaced. Anything else is left alone and reported.
+  replaced. Anything else is left alone and reported. The message names the
+  receipt and says how to go on, for example after a `git checkout` that
+  changed the icons but not the receipt.
 - **Recovery copies.** The first time KiteConfig claims a path you already had,
   your file is copied to `.kiteconfig/recovery` before anything is written.
-- **Staged writes.** Text is written beside the target and moved into place. A
-  file that changed since planning aborts the write and is reported.
+- **Atomic files.** Each new file is written beside its target and replaces it in
+  one step, so a path always holds the old or the new file. A file that changed
+  since planning aborts the write and is reported.
+- **Stopped runs.** A failed run puts back what it changed. If the process is
+  killed, some files can be new and some old. Run the same task again to finish.
 - **Prepared, then committed.** Everything is rendered and checked before the
   first byte is written, so bad art cannot leave metadata pointing at a file
   that was never installed.
 
 `dryRun = true` prints the plan and writes nothing. `backups = false` turns off
-the durable recovery copies. Both have CLI twins that win for one invocation:
+the durable recovery copies. The files in your project are then replaced
+without a copy, so commit them first. Both have CLI twins that win for one invocation:
 `-Pkiteconfig.dryRun=true`, `-Pkiteconfig.backups=false`.
 
 **Commit the `.kiteconfig/` receipts.** They are small, plain text, and they
 travel with the files they describe. Without them a fresh clone has the
 generated icons but no proof of where they came from. Ignore the recovery
-copies:
+copies and the lock files. The last line is for the backups that versions up to
+3.3.0 wrote beside your files:
 
 ```gitignore
-.kiteconfig/recovery/
+**/.kiteconfig/recovery/
+**/.kiteconfig/**/*.lock
+*.kiteconfig.bak
 ```
 
 ## When iOS changes take effect
