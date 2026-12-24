@@ -599,7 +599,7 @@ class KiteConfigPluginFunctionalTest {
         )
         assertTrue(ownership.isFile, "iOS AppIcon ownership manifest missing")
         assertTrue(ownership.readText().contains("ios-appicon"), ownership.readText())
-        assertTrue(result.output.contains("flattening over white because App Store icons must be opaque"), result.output)
+        assertTrue(result.output.contains("flattened over white because App Store icons must be opaque"), result.output)
         assertTrue(result.output.contains("no longer referenced"), result.output)
     }
 
