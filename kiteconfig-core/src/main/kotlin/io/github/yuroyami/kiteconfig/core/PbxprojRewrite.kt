@@ -3,8 +3,8 @@ package io.github.yuroyami.kiteconfig.core
 /**
  * Result of an in-memory pbxproj rewrite. Errors mean [text] is the original byte-for-byte.
  *
- * [changedSettings] are the keys whose value changes. [reformattedSettings] keep their value
- * and change only in how they are written, such as quotes or list order.
+ * [changedSettings] are the keys whose value changes or that are new in the file.
+ * A setting that already holds its value is left as it is written.
  */
 @InternalKiteCoreApi
 public data class PbxprojResult(
@@ -13,7 +13,6 @@ public data class PbxprojResult(
     val errors: List<String> = emptyList(),
     val selectedTargets: List<String> = emptyList(),
     val changedSettings: Set<String> = emptySet(),
-    val reformattedSettings: Set<String> = emptySet(),
 )
 
 /** Values one named build configuration gets instead of the target-wide ones. Null keeps the target-wide value. */
@@ -24,7 +23,11 @@ public data class PbxConfigurationOverride(
     val appIconName: String? = null,
 )
 
-private data class SettingRewrite(val key: String, val value: String, val literal: String, val required: Boolean = true)
+/** An optional setting is updated where it exists and never added. */
+private data class SettingRewrite(val key: String, val value: String, val required: Boolean = true) {
+    val literal: String get() = "$key = ${pbxXcodeLiteral(value)};"
+}
+
 private data class TextReplacement(val range: IntRange, val text: String)
 
 private fun pbxQuoted(value: String): String {
@@ -73,11 +76,6 @@ private fun pbxScalarValue(literal: String): String? {
     }
     return out.toString()
 }
-
-private val PBX_SAFE_BARE_NAME = Regex("^[A-Za-z_][A-Za-z0-9_.-]*$")
-
-private fun pbxNameLiteral(value: String): String =
-    if (PBX_SAFE_BARE_NAME.matches(value)) value else pbxQuoted(value)
 
 private fun validateIosAppIconName(value: String): String {
     require(value.length in 1..128) {
@@ -133,17 +131,15 @@ private fun validatePbxInputs(
  *
  * Build settings are changed only inside configurations belonging to an explicitly
  * selected application target, or the sole application target when [targetNames] is
- * empty. Missing, duplicate, malformed, or ambiguous structure produces errors and
- * returns [original] unchanged. When [appIconName] is present, its existing
- * `ASSETCATALOG_COMPILER_APPICON_NAME` assignment is required in every selected
- * configuration and aligned with the installed catalog. There is no production
- * global fallback and no speculative setting insertion.
+ * empty. Missing objects, duplicates, and malformed or ambiguous structure produce
+ * errors and return [original] unchanged. There is no global fallback.
+ *
+ * A setting that a selected configuration does not state is added to it. New projects
+ * keep their name, id and versions in an `.xcconfig` file, and a value in the target
+ * wins over that file. The two `INFOPLIST_KEY_` names are only updated where they exist.
  *
  * [configurationOverrides] give the configurations they name their own values,
  * such as `Debug`. Naming a configuration the target does not have is an error.
- *
- * [allowUnscopedFragment] exists only for focused tests of serialization. Callers
- * handling a real project file must leave it false.
  */
 @InternalKiteCoreApi
 public fun rewritePbxproj(
@@ -154,7 +150,6 @@ public fun rewritePbxproj(
     bundleId: String?,
     locales: List<String>?,
     targetNames: Set<String> = emptySet(),
-    allowUnscopedFragment: Boolean = false,
     appIconName: String? = null,
     configurationOverrides: Map<String, PbxConfigurationOverride> = emptyMap(),
     analysisFactory: (String) -> PbxprojAnalysis = ::analyzePbxproj,
@@ -163,121 +158,74 @@ public fun rewritePbxproj(
     val errors = validatePbxInputs(marketingVersion, buildNumber, appName, bundleId, appIconName, configurationOverrides)
         .toMutableList()
     val changedKeys = linkedSetOf<String>()
-    val reformattedKeys = linkedSetOf<String>()
     val replacements = mutableListOf<TextReplacement>()
     val analysis by lazy(LazyThreadSafetyMode.NONE) { analysisFactory(original) }
-    if (!allowUnscopedFragment && errors.isEmpty()) {
+    if (errors.isEmpty()) {
         // Diagnostics must validate the project graph even when no setting is
         // currently configured for mutation. Keeping this on the same opaque
         // analysis still guarantees exactly one parse per rewrite invocation.
         errors += analysis.structuralErrors()
     }
 
-    // Do not derive literals from values that already failed centralized
-    // validation. Besides avoiding duplicate diagnostics, this keeps malformed
-    // or oversized input out of quoting/serialization paths entirely.
     // One builder serves the target-wide values and each override, so an override
     // cannot spell a setting differently from the rest of the target.
-    fun settingRewrites(appName: String?, bundleId: String?, appIconName: String?): List<SettingRewrite> = buildList {
-        if (marketingVersion != null) add(SettingRewrite("MARKETING_VERSION", marketingVersion, "MARKETING_VERSION = $marketingVersion;"))
-        if (buildNumber != null) add(SettingRewrite("CURRENT_PROJECT_VERSION", buildNumber, "CURRENT_PROJECT_VERSION = $buildNumber;"))
-        if (appName != null) {
-            val quoted = runCatching { pbxQuoted(appName) }.getOrElse {
-                errors += "iOS appName cannot be encoded safely: ${it.message}"
-                "\"INVALID\""
-            }
-            add(SettingRewrite("PRODUCT_NAME", appName, "PRODUCT_NAME = $quoted;"))
-            // These keys are absent in projects that use a source Info.plist. They
-            // are updated when present but their absence is not structural failure.
-            add(SettingRewrite("INFOPLIST_KEY_CFBundleDisplayName", appName, "INFOPLIST_KEY_CFBundleDisplayName = $quoted;", required = false))
-            add(SettingRewrite("INFOPLIST_KEY_CFBundleName", appName, "INFOPLIST_KEY_CFBundleName = $quoted;", required = false))
+    fun settingRewrites(override: PbxConfigurationOverride?): List<SettingRewrite> = buildList {
+        if (marketingVersion != null) add(SettingRewrite("MARKETING_VERSION", marketingVersion))
+        if (buildNumber != null) add(SettingRewrite("CURRENT_PROJECT_VERSION", buildNumber))
+        (override?.appName ?: appName)?.let { name ->
+            add(SettingRewrite("PRODUCT_NAME", name))
+            // A project with a source Info.plist does not need these two.
+            add(SettingRewrite("INFOPLIST_KEY_CFBundleDisplayName", name, required = false))
+            add(SettingRewrite("INFOPLIST_KEY_CFBundleName", name, required = false))
         }
-        if (bundleId != null) add(SettingRewrite("PRODUCT_BUNDLE_IDENTIFIER", bundleId, "PRODUCT_BUNDLE_IDENTIFIER = ${pbxXcodeLiteral(bundleId)};"))
-        if (appIconName != null) {
-            add(
-                SettingRewrite(
-                    "ASSETCATALOG_COMPILER_APPICON_NAME",
-                    appIconName,
-                    "ASSETCATALOG_COMPILER_APPICON_NAME = ${pbxNameLiteral(appIconName)};",
-                ),
-            )
-        }
+        (override?.bundleId ?: bundleId)?.let { add(SettingRewrite("PRODUCT_BUNDLE_IDENTIFIER", it)) }
+        (override?.appIconName ?: appIconName)?.let { add(SettingRewrite("ASSETCATALOG_COMPILER_APPICON_NAME", it)) }
     }
-    val rewrites = if (errors.isNotEmpty()) emptyList() else settingRewrites(appName, bundleId, appIconName)
-    fun rewritesFor(override: PbxConfigurationOverride?): List<SettingRewrite> =
-        if (override == null) {
-            rewrites
-        } else {
-            settingRewrites(
-                appName = override.appName ?: appName,
-                bundleId = override.bundleId ?: bundleId,
-                appIconName = override.appIconName ?: appIconName,
-            )
-        }
 
-    // A key counts as changed only when its value moves. The same value spelled another way is reformatting.
-    fun planSetting(rewrite: SettingRewrite, range: IntRange, valueRange: IntRange?) {
-        replacements += TextReplacement(range, rewrite.literal)
-        // An escape in the key could spell a different key, so only a plain key can keep its value.
-        val sameValue = valueRange != null &&
-            '\\' !in original.substring(range.first, valueRange.first) &&
-            pbxScalarValue(original.substring(valueRange).trim()) == rewrite.value
-        when {
-            original.substring(range) == rewrite.literal -> {}
-            sameValue -> reformattedKeys += rewrite.key
-            else -> changedKeys += rewrite.key
+    /** Plans one setting that exists once. The same value in another spelling stays as it is. */
+    fun planSetting(rewrite: SettingRewrite, location: PbxSettingLocation) {
+        if (location.scalarValue(original) == rewrite.value) return
+        replacements += TextReplacement(location.assignmentRange, rewrite.literal)
+        changedKeys += rewrite.key
+    }
+
+    /** Plans [rewrites] for one configuration: changes what exists and adds the required settings that do not. */
+    fun planSettings(rewrites: List<SettingRewrite>, settings: PbxBuildSettings, label: String) {
+        val missing = mutableListOf<SettingRewrite>()
+        rewrites.forEach { rewrite ->
+            val matches = settings.named(rewrite.key)
+            when {
+                matches.size == 1 -> planSetting(rewrite, matches.single())
+                matches.size > 1 -> errors += "$label has ${matches.size} ${rewrite.key} assignments"
+                rewrite.required -> missing += rewrite
+            }
         }
+        if (missing.isEmpty()) return
+        replacements += insertionsFor(original, settings, missing.associate { it.key to it.literal })
+        changedKeys += missing.map { it.key }
     }
 
     var selectedTargets = emptyList<String>()
-    if ((rewrites.isNotEmpty() || configurationOverrides.isNotEmpty()) && errors.isEmpty()) {
-        if (allowUnscopedFragment) {
-            if (configurationOverrides.isNotEmpty()) errors += "configuration overrides need a whole project file, not a settings fragment"
-            rewrites.forEach { rewrite ->
-                val matches = unscopedSettingRegex(rewrite.key).findAll(original).toList()
-                when {
-                    matches.size == 1 -> planSetting(rewrite, matches.single().range, matches.single().groups[1]?.range)
-                    matches.isEmpty() && rewrite.required -> errors += "settings fragment is missing required ${rewrite.key} assignment"
-                    matches.isEmpty() -> warnings += "settings fragment has no ${rewrite.key} assignment; it was not inserted"
-                    else -> errors += "settings fragment has ${matches.size} ${rewrite.key} assignments; refusing an ambiguous rewrite"
-                }
+    if (errors.isEmpty() && (settingRewrites(null).isNotEmpty() || configurationOverrides.isNotEmpty())) {
+        val scope = analysis.resolveApplicationBuildConfigSpans(targetNames)
+        errors += scope.errors
+        selectedTargets = scope.targetNames
+        if (errors.isEmpty() && configurationOverrides.isNotEmpty()) {
+            val present = scope.configurationNames.values.toSet()
+            val missing = configurationOverrides.keys.filterNot { it in present }
+            if (missing.isNotEmpty()) {
+                errors += "selected application target(s) have no build configuration named " +
+                    missing.joinToString { "'$it'" } +
+                    "; ios { debug { configurations(...) } } must name configurations that exist"
             }
-        } else {
-            val scope = analysis.resolveApplicationBuildConfigSpans(targetNames)
-            errors += scope.errors
-            selectedTargets = scope.targetNames
-            if (errors.isEmpty() && configurationOverrides.isNotEmpty()) {
-                val present = scope.configurationNames.values.toSet()
-                val missing = configurationOverrides.keys.filterNot { it in present }
-                if (missing.isNotEmpty()) {
-                    errors += "selected application target(s) have no build configuration named " +
-                        missing.joinToString { "'$it'" } +
-                        "; ios { debug { configurations(...) } } must name configurations that exist"
-                }
-            }
+        }
+        if (errors.isEmpty()) {
+            val located = analysis.locateBuildSettings(scope.spans)
+            errors += located.errors
             if (errors.isEmpty()) {
-                val keys = (rewrites + configurationOverrides.values.flatMap(::rewritesFor)).mapTo(linkedSetOf()) { it.key }
-                val located = analysis.locateBuildSettings(scope.spans, keys)
-                errors += located.errors
-                if (errors.isEmpty()) {
-                    for ((configSpan, keysInConfig) in located.byConfig) {
-                        val override = scope.configurationNames[configSpan]?.let(configurationOverrides::get)
-                        for (rewrite in rewritesFor(override)) {
-                            val matches = keysInConfig[rewrite.key].orEmpty()
-                            when {
-                                matches.size == 1 -> {
-                                    val match = matches.single()
-                                    planSetting(rewrite, match.assignmentRange, match.valueRange)
-                                }
-                                matches.isEmpty() && rewrite.required -> errors +=
-                                    "selected XCBuildConfiguration at ${configSpan.first} is missing required ${rewrite.key}; no changes were made"
-                                matches.isEmpty() -> warnings +=
-                                    "selected XCBuildConfiguration at ${configSpan.first} has no ${rewrite.key}; the optional setting was not inserted"
-                                else -> errors +=
-                                    "selected XCBuildConfiguration at ${configSpan.first} has ${matches.size} ${rewrite.key} assignments"
-                            }
-                        }
-                    }
+                for ((configSpan, settings) in located.byConfig) {
+                    val override = scope.configurationNames[configSpan]?.let(configurationOverrides::get)
+                    planSettings(settingRewrites(override), settings, scope.label(configSpan))
                 }
             }
         }
@@ -293,31 +241,9 @@ public fun rewritePbxproj(
             errors += parseErrors
             when (lists.size) {
                 0 -> errors += "pbxproj has no structurally valid knownRegions list; locale metadata was not changed"
-                1 -> {
-                    val location = lists.single()
-                    // Region names compare without case. The spelling already in the file wins.
-                    val merged = mutableListOf("Base")
-                    (location.values + desired).forEach { region ->
-                        if (merged.none { it.equals(region, ignoreCase = true) }) merged += region
-                    }
-                    val newline = if ("\r\n" in original) "\r\n" else "\n"
-                    val lineStart = original.lastIndexOf('\n', location.assignmentRange.first - 1).let { if (it < 0) 0 else it + 1 }
-                    val baseIndent = original.substring(lineStart, location.assignmentRange.first).takeWhile { it == ' ' || it == '\t' }
-                    val entryIndent = baseIndent + "\t"
-                    val replacement = merged.joinToString(
-                        separator = ",$newline$entryIndent",
-                        prefix = "knownRegions = ($newline$entryIndent",
-                        postfix = ",$newline$baseIndent);",
-                    ) { region -> pbxXcodeLiteral(region) }
-                    replacements += TextReplacement(location.assignmentRange, replacement)
-                    val current = original.substring(location.assignmentRange)
-                    when {
-                        current == replacement -> {}
-                        // Regions form a set, so order alone is reformatting. An escape or odd spelling may hide another region.
-                        '\\' in current || location.values.any { !PBX_UNQUOTED.matches(it) } ||
-                            merged.toSet() != location.values.toSet() -> changedKeys += "knownRegions"
-                        else -> reformattedKeys += "knownRegions"
-                    }
+                1 -> regionReplacement(original, lists.single(), desired)?.let {
+                    replacements += it
+                    changedKeys += "knownRegions"
                 }
                 else -> errors += "pbxproj has ${lists.size} knownRegions lists; refusing an ambiguous project-level rewrite"
             }
@@ -328,17 +254,101 @@ public fun rewritePbxproj(
         return PbxprojResult(original, warnings, errors.distinct(), selectedTargets, emptySet())
     }
 
-    val overlaps = replacements.sortedBy { it.range.first }.zipWithNext().filter { (a, b) -> a.range.last >= b.range.first }
-    if (overlaps.isNotEmpty()) {
+    // An insertion is an empty range. It sorts before an edit that starts at the same offset.
+    val ordered = replacements.sortedWith(compareBy({ it.range.first }, { it.range.last }))
+    if (ordered.zipWithNext().any { (a, b) -> a.range.last >= b.range.first }) {
         return PbxprojResult(original, warnings, listOf("internal rewrite plan contained overlapping pbxproj edits"), selectedTargets)
     }
     var updated = original
-    replacements.sortedByDescending { it.range.first }.forEach { replacement ->
+    ordered.asReversed().forEach { replacement ->
         updated = updated.replaceRange(replacement.range, replacement.text)
     }
-    return PbxprojResult(updated, warnings.distinct(), emptyList(), selectedTargets, changedKeys, reformattedKeys - changedKeys)
+    return PbxprojResult(updated, warnings.distinct(), emptyList(), selectedTargets, changedKeys)
 }
 
-/** Strict helper for the explicitly opted-in synthetic fragment mode only. Group 1 is the value. */
-private fun unscopedSettingRegex(key: String): Regex =
-    Regex("(?m)^[ \\t]*${Regex.escape(key)}[ \\t]*=[ \\t]*(\"(?:[^\"\\\\]|\\\\.)*\"|[^;\"\\r\\n]+);")
+/** Null when Xcode could read the assignment differently. An escape in the key could spell another key. */
+private fun PbxSettingLocation.scalarValue(text: String): String? {
+    val value = valueRange ?: return null
+    if ('\\' in text.substring(assignmentRange.first, value.first)) return null
+    return pbxScalarValue(text.substring(value))
+}
+
+private fun insertAt(offset: Int, text: String): TextReplacement = TextReplacement(offset until offset, text)
+
+private fun newlineOf(text: String): String = if ("\r\n" in text) "\r\n" else "\n"
+
+/** The white space before [offset] when nothing else is on its line, or null. */
+private fun indentBefore(text: String, offset: Int): String? {
+    val lineStart = text.lastIndexOf('\n', offset - 1) + 1
+    return text.substring(lineStart, offset).takeIf { indent -> indent.all { it == ' ' || it == '\t' } }
+}
+
+/**
+ * Adds [literals], by key, to one `buildSettings` dictionary.
+ *
+ * Xcode sorts these keys, so each one goes before the first key that sorts after it.
+ * New lines copy the indentation of their neighbour, and a dictionary on one line stays on one line.
+ */
+private fun insertionsFor(
+    text: String,
+    settings: PbxBuildSettings,
+    literals: Map<String, String>,
+): List<TextReplacement> {
+    val newline = newlineOf(text)
+    val byNext = literals.keys.sorted().groupBy { key -> settings.assignments.firstOrNull { it.key > key } }
+    return byNext.map { (next, keys) ->
+        val lines = keys.map(literals::getValue)
+        val last = settings.assignments.lastOrNull()
+        when {
+            next != null -> {
+                val start = next.assignmentRange.first
+                val separator = indentBefore(text, start)?.let { newline + it } ?: " "
+                insertAt(start, lines.joinToString("") { it + separator })
+            }
+            last != null -> {
+                val separator = indentBefore(text, last.assignmentRange.first)?.let { newline + it } ?: " "
+                insertAt(last.assignmentRange.last + 1, lines.joinToString("") { separator + it })
+            }
+            else -> {
+                val closeIndent = indentBefore(text, settings.closeBrace)
+                val separator = closeIndent?.let { "$newline$it\t" } ?: " "
+                val tail = if (settings.closeBrace == settings.openBrace + 1) " " else ""
+                insertAt(settings.openBrace + 1, lines.joinToString("") { separator + it } + tail)
+            }
+        }
+    }
+}
+
+/** The edit that adds the [desired] regions which [location] lacks, or null when it has them all. */
+private fun regionReplacement(text: String, location: PbxListLocation, desired: List<String>): TextReplacement? {
+    // Region names compare without case. The spelling already in the file wins.
+    val merged = mutableListOf<String>()
+    (location.values + "Base" + desired).forEach { region ->
+        if (merged.none { it.equals(region, ignoreCase = true) }) merged += region
+    }
+    val current = text.substring(location.assignmentRange)
+    // An escape or an odd spelling may hide another region, so such a list is written again as a whole.
+    val unclear = '\\' in current || location.values.any { !PBX_UNQUOTED.matches(it) }
+    if (location.values.isEmpty() || unclear) {
+        val newline = newlineOf(text)
+        val lineStart = text.lastIndexOf('\n', location.assignmentRange.first - 1) + 1
+        val baseIndent = text.substring(lineStart, location.assignmentRange.first).takeWhile { it == ' ' || it == '\t' }
+        val entryIndent = baseIndent + "\t"
+        val replacement = merged.joinToString(
+            separator = ",$newline$entryIndent",
+            prefix = "knownRegions = ($newline$entryIndent",
+            postfix = ",$newline$baseIndent);",
+        ) { region -> pbxXcodeLiteral(region) }
+        return if (replacement == current) null else TextReplacement(location.assignmentRange, replacement)
+    }
+    val added = merged.filterNot { region -> location.values.any { it.equals(region, ignoreCase = true) } }
+    if (added.isEmpty()) return null
+    val lastValue = location.valueRanges.last()
+    val separator = indentBefore(text, lastValue.first)?.let { newlineOf(text) + it } ?: " "
+    val comma = location.trailingComma
+    return if (comma != null) {
+        insertAt(comma + 1, added.joinToString("") { separator + pbxXcodeLiteral(it) + "," })
+    } else {
+        insertAt(lastValue.last + 1, added.joinToString("") { "," + separator + pbxXcodeLiteral(it) })
+    }
+}

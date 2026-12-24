@@ -51,9 +51,7 @@ fun syncXcodeProject(
         return
     }
     applyTextRewritePlan(root, listOf(plan), backup = true, dryRun = false, logger = ConsoleLog, lockDirectoryPath = LOCK_DIRECTORY)
-    // A sync can also only respell a value, for example add the quotes that Xcode writes.
-    val written = (result.changedSettings + result.reformattedSettings).sorted().joinToString()
-    println("[kiteconfig] Updated $written in ${pbxproj.path}.")
+    println("[kiteconfig] Updated ${result.changedSettings.sorted().joinToString()} in ${pbxproj.path}.")
 }
 
 /** Fails when [syncXcodeProject] would change the Xcode project. It never writes. */
@@ -77,12 +75,6 @@ fun checkXcodeProject(
     check(result.changedSettings.isEmpty()) {
         "${pbxproj.path} does not match plugins: kiteconfig. A sync would change " +
             "${result.changedSettings.sorted().joinToString()}. Run ./kotlin do kiteSyncIos and commit the file."
-    }
-    if (result.reformattedSettings.isNotEmpty()) {
-        println(
-            "[kiteconfig] ${pbxproj.path} matches. A sync would only respell " +
-                "${result.reformattedSettings.sorted().joinToString()}.",
-        )
     }
 }
 

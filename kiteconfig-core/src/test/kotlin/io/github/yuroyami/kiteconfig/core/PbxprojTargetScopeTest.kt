@@ -33,55 +33,17 @@ class PbxprojTargetScopeTest {
     """.trimIndent()
 
     @Test
-    fun `finds top-level object spans and skips nested braces`() {
-        val text = """
-            {
-                objects = {
-                    AA00000000000000000000AA = {
-                        isa = XCBuildConfiguration;
-                        buildSettings = {
-                            OTHER_LDFLAGS = "-Wl,{keep balanced}";
-                        };
-                    };
-                        BB00000000000000000000BB = {
-                            isa = PBXNativeTarget;
-                        };
-                        EE00000000000000000000EE = { isa = PBXProject; };
-                    };
-                    rootObject = EE00000000000000000000EE;
-                }
-        """.trimIndent()
-        val spans = findObjectSpans(text)
-        // Exactly the three real objects. The nested buildSettings block is not one.
-        assertEquals(
-            setOf("AA00000000000000000000AA", "BB00000000000000000000BB", "EE00000000000000000000EE"),
-            spans.keys,
-        )
-        // The first object's span must contain its whole body incl. the quoted brace.
-        assertTrue(text.substring(spans.getValue("AA00000000000000000000AA")).contains("keep balanced"))
-    }
+    fun `nested braces and braces in comments do not end an object early`() {
+        val text = strictProject()
+            .replace("name = App;", "name = App; /* a { dangling brace in a comment */")
+            .replace("PRODUCT_NAME = App;", "OTHER_LDFLAGS = \"-Wl,{keep balanced}\"; PRODUCT_NAME = App;")
 
-    @Test
-    fun `braces inside comments do not unbalance the walk`() {
-        val text = """
-            {
-                objects = {
-                    AA00000000000000000000AA /* a { dangling brace in a comment */ = {
-                        isa = PBXNativeTarget;
-                    };
-                        BB00000000000000000000BB = {
-                            isa = XCConfigurationList;
-                        };
-                        EE00000000000000000000EE = { isa = PBXProject; };
-                    };
-                    rootObject = EE00000000000000000000EE;
-                }
-        """.trimIndent()
-        val spans = findObjectSpans(text)
-        assertEquals(
-            setOf("AA00000000000000000000AA", "BB00000000000000000000BB", "EE00000000000000000000EE"),
-            spans.keys,
-        )
+        val scope = resolveApplicationBuildConfigSpans(text)
+
+        assertTrue(scope.errors.isEmpty(), scope.errors.toString())
+        val body = text.substring(scope.spans.single())
+        assertTrue(body.startsWith("AA00000000000000000000A2 = {"), body)
+        assertTrue(body.endsWith("};") && "keep balanced" in body, body)
     }
 
     @Test
@@ -121,7 +83,7 @@ class PbxprojTargetScopeTest {
                     rootObject = EE00000000000000000000EE;
                 }
         """.trimIndent()
-        val spans = applicationBuildConfigSpans(text)
+        val spans = resolveApplicationBuildConfigSpans(text).spans
         assertEquals(1, spans.size)
         val body = text.substring(spans.single())
         assertTrue(body.contains("PRODUCT_NAME = App;"), body)
@@ -178,7 +140,7 @@ class PbxprojTargetScopeTest {
                     rootObject = EE00000000000000000000EE;
                 }
         """.trimIndent()
-        assertTrue(applicationBuildConfigSpans(text).isEmpty())
+        assertTrue(resolveApplicationBuildConfigSpans(text).spans.isEmpty())
     }
 
     @Test

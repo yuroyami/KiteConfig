@@ -600,7 +600,14 @@ Explicit Xcode sync can update:
 - marketing version;
 - build number;
 - project-level locale regions;
-- an existing AppIcon catalog assignment.
+- the AppIcon catalog assignment.
+
+A setting that the target does not state yet is added to each of its build
+configurations. Projects from the Kotlin Multiplatform wizard keep the name, the
+bundle ID and the versions in `Config.xcconfig`. A value in the target wins over
+that file, so after the first run change these values in `kiteConfig { }`, not in
+the `.xcconfig` file. KiteConfig does not edit `.xcconfig` files. A setting that
+already holds its value stays exactly as it is written.
 
 KiteConfig follows `PBXNativeTarget` application entries through their
 configuration-list IDs to exact `XCBuildConfiguration` entries. It can select
@@ -608,7 +615,7 @@ one or more named application targets, but it refuses to assign one bundle ID
 to multiple app targets.
 
 There is no global build-settings fallback. Missing targets, malformed graph
-links, missing expected settings, duplicate objects, garbage input, and parser
+links, duplicate settings, duplicate objects, garbage input, and parser
 uncertainty stop the complete plan. Text replacement handles special
 characters without regex replacement errors.
 

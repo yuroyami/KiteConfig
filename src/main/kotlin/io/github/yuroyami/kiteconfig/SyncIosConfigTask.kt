@@ -520,9 +520,8 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         budget.recordOutput(result.text, "iOS pbxproj")
         planTextChange(root, file, result.text, "iOS pbxproj", snapshot)?.let {
             plan += it
-            val reformatted = if (result.reformattedSettings.isEmpty()) "" else " reformatted=${result.reformattedSettings.joinToString()}"
             summary += "pbxproj targets=${result.selectedTargets.joinToString().ifEmpty { "project metadata only" }} " +
-                "changed=${result.changedSettings.joinToString().ifEmpty { "none" }}$reformatted" +
+                "changed=${result.changedSettings.joinToString().ifEmpty { "none" }}" +
                 (if (overrides.isEmpty()) "" else " debug=${overrides.keys.joinToString()}")
         }
     }

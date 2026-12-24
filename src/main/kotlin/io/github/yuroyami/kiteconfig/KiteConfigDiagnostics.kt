@@ -1269,20 +1269,12 @@ internal object KiteConfigDiagnosticEngine {
                                 "Selected application target(s) are structurally valid and aligned: " +
                                     result.selectedTargets.joinToString() + "."
                             }
-                            val reformatted = result.reformattedSettings.sorted()
-                            val formattingNote = when (reformatted.size) {
-                                0 -> ""
-                                1 -> " ${reformatted.single()} already has the right value. " +
-                                    "kiteApplyIos would only change how it is written."
-                                else -> " ${reformatted.joinToString()} already have the right values. " +
-                                    "kiteApplyIos would only change how they are written."
-                            }
                             add(
                                 diagnostic(
                                     "KTCNFG021",
                                     KiteConfigDiagnosticSeverity.PASS,
                                     "iOS pbxproj target scope and values",
-                                    aligned + formattingNote,
+                                    aligned,
                                 ),
                             )
                         }

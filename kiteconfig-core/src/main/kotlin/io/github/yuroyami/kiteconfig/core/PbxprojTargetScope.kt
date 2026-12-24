@@ -317,17 +317,12 @@ public class PbxprojAnalysis private constructor(private val graph: ObjectGraph)
     /** Structural parse/graph errors discovered while creating this immutable analysis. */
     internal fun structuralErrors(): List<String> = graph.errors
 
-    internal fun objectSpans(): Map<String, IntRange> =
-        graph.objects.mapValues { it.value.span }
-
     internal fun resolveApplicationBuildConfigSpans(
         requestedTargetNames: Set<String> = emptySet(),
     ): PbxTargetScopeResult = resolveApplicationBuildConfigSpansFromGraph(graph, requestedTargetNames)
 
-    internal fun locateBuildSettings(
-        configSpans: List<IntRange>,
-        keys: Set<String>,
-    ): PbxSettingsResult = locateBuildSettingsFromGraph(graph, configSpans, keys)
+    internal fun locateBuildSettings(configSpans: List<IntRange>): PbxSettingsResult =
+        locateBuildSettingsFromGraph(graph, configSpans)
 
     internal fun locatePbxLists(key: String): Pair<List<PbxListLocation>, List<String>> =
         locatePbxListsFromGraph(graph, key)
@@ -341,17 +336,19 @@ public class PbxprojAnalysis private constructor(private val graph: ObjectGraph)
 
 internal fun analyzePbxproj(text: String): PbxprojAnalysis = PbxprojAnalysis.parse(text)
 
-/** All structurally parsed top-level pbxproj object spans, primarily for diagnostics/tests. */
-internal fun findObjectSpans(text: String): Map<String, IntRange> =
-    analyzePbxproj(text).objectSpans()
-
 internal data class PbxTargetScopeResult(
     val spans: List<IntRange>,
     val targetNames: List<String>,
     val errors: List<String>,
     /** Each selected configuration's `name`, by span. A configuration without one is absent. */
     val configurationNames: Map<IntRange, String> = emptyMap(),
-)
+    /** The target each selected configuration belongs to, by span. */
+    val owners: Map<IntRange, String> = emptyMap(),
+) {
+    /** Names one configuration in a message, such as `target 'iosApp', configuration 'Debug'`. */
+    fun label(span: IntRange): String =
+        "target '${owners[span]}', configuration '${configurationNames[span] ?: "<unnamed>"}'"
+}
 
 /**
  * Resolve build configurations for selected application targets.
@@ -408,6 +405,7 @@ private fun resolveApplicationBuildConfigSpansFromGraph(
 
     val configSpans = mutableListOf<IntRange>()
     val configurationNames = linkedMapOf<IntRange, String>()
+    val owners = linkedMapOf<IntRange, String>()
     for ((target, targetName) in selected) {
         val listRefs = target.assignments.filter { it.name == "buildConfigurationList" }
         val listId = listRefs.singleOrNull()?.scalar()
@@ -442,6 +440,7 @@ private fun resolveApplicationBuildConfigSpansFromGraph(
                 errors += "application target '$targetName' references missing/invalid XCBuildConfiguration $id"
             } else {
                 configSpans += config.span
+                owners.putIfAbsent(config.span, targetName)
                 config.assignments.singleOrNull { it.name == "name" }?.scalar()?.let { configurationNames[config.span] = it }
             }
         }
@@ -452,6 +451,7 @@ private fun resolveApplicationBuildConfigSpansFromGraph(
         selected.map { it.second },
         emptyList(),
         configurationNames,
+        owners,
     )
 }
 
@@ -482,36 +482,33 @@ private fun projectBuildConfigSpansFromGraph(graph: ObjectGraph): List<IntRange>
     }
 }
 
-/** Compatibility helper retained for pure callers; ambiguity now returns no spans. */
-internal fun applicationBuildConfigSpans(text: String): List<IntRange> =
-    resolveApplicationBuildConfigSpans(text).spans
-
 /** [valueRange] covers only the value, when it is one word or quoted string. It is null for a list or dictionary. */
 internal data class PbxSettingLocation(val key: String, val assignmentRange: IntRange, val valueRange: IntRange?)
 
+/** One `buildSettings` dictionary: the offsets of its braces and its direct assignments in file order. */
+internal data class PbxBuildSettings(
+    val openBrace: Int,
+    val closeBrace: Int,
+    val assignments: List<PbxSettingLocation>,
+) {
+    fun named(key: String): List<PbxSettingLocation> = assignments.filter { it.key == key }
+}
+
 internal data class PbxSettingsResult(
-    val byConfig: Map<IntRange, Map<String, List<PbxSettingLocation>>>,
+    val byConfig: Map<IntRange, PbxBuildSettings>,
     val errors: List<String>,
 )
-
-/** Locate exact, direct assignments in each selected configuration's buildSettings dictionary. */
-internal fun locateBuildSettings(
-    text: String,
-    configSpans: List<IntRange>,
-    keys: Set<String>,
-): PbxSettingsResult = analyzePbxproj(text).locateBuildSettings(configSpans, keys)
 
 private fun locateBuildSettingsFromGraph(
     graph: ObjectGraph,
     configSpans: List<IntRange>,
-    keys: Set<String>,
 ): PbxSettingsResult {
     if (graph.errors.isNotEmpty()) return PbxSettingsResult(emptyMap(), graph.errors)
     val configs = configSpans.mapNotNull { span -> graph.objects.values.singleOrNull { it.span == span } }
     if (configs.size != configSpans.size) return PbxSettingsResult(emptyMap(), listOf("selected build configuration spans could not be resolved exactly"))
 
     val errors = mutableListOf<String>()
-    val result = LinkedHashMap<IntRange, Map<String, List<PbxSettingLocation>>>()
+    val result = LinkedHashMap<IntRange, PbxBuildSettings>()
     for (config in configs) {
         val buildSettings = config.assignments.filter { it.name == "buildSettings" }
         val tokens = buildSettings.singleOrNull()?.tokens
@@ -524,24 +521,24 @@ private fun locateBuildSettingsFromGraph(
             "XCBuildConfiguration ${config.id} buildSettings",
         )
         errors += parsed.errors
-        val settings = parsed.assignments
-            .filter { it.name in keys }
-            .groupBy { it.name }
-            .mapValues { (key, values) -> values.map { PbxSettingLocation(key, it.range, it.tokens.singleOrNull()?.range) } }
-        result[config.span] = settings
+        result[config.span] = PbxBuildSettings(
+            openBrace = tokens.first().start,
+            closeBrace = tokens.last().start,
+            assignments = parsed.assignments.map { PbxSettingLocation(it.name, it.range, it.tokens.singleOrNull()?.range) },
+        )
     }
     return PbxSettingsResult(result, errors)
 }
 
+/** [valueRanges] match [values] by index. [trailingComma] is the offset of a comma after the last value. */
 internal data class PbxListLocation(
     val assignmentRange: IntRange,
     val values: List<String>,
+    val valueRanges: List<IntRange>,
+    val trailingComma: Int?,
 )
 
 /** Find one direct list-valued assignment on the root PBXProject object. */
-internal fun locatePbxLists(text: String, key: String): Pair<List<PbxListLocation>, List<String>> =
-    analyzePbxproj(text).locatePbxLists(key)
-
 private fun locatePbxListsFromGraph(
     graph: ObjectGraph,
     key: String,
@@ -558,7 +555,14 @@ private fun locatePbxListsFromGraph(
     val assignment = assignments.singleOrNull() ?: return emptyList<PbxListLocation>() to emptyList()
     val parsed = parseFlatList(assignment.tokens, "root PBXProject $key")
     parsed.error?.let { return emptyList<PbxListLocation>() to listOf(it) }
-    return listOf(PbxListLocation(assignment.range, parsed.values)) to emptyList()
+    val inner = assignment.tokens.drop(1).dropLast(1)
+    val location = PbxListLocation(
+        assignmentRange = assignment.range,
+        values = parsed.values,
+        valueRanges = inner.filterNot { it.isSymbol(",") }.map { it.range },
+        trailingComma = inner.lastOrNull()?.takeIf { it.isSymbol(",") }?.start,
+    )
+    return listOf(location) to emptyList()
 }
 
 /**
@@ -578,10 +582,10 @@ public fun iosDeploymentTargetFrom(text: String, targets: Set<String> = emptySet
 
     fun lowestIn(spans: List<IntRange>): String? {
         if (spans.isEmpty()) return null
-        val located = analysis.locateBuildSettings(spans, setOf(IPHONEOS_DEPLOYMENT_TARGET))
+        val located = analysis.locateBuildSettings(spans)
         if (located.errors.isNotEmpty()) return null
         return located.byConfig.values
-            .mapNotNull { settings -> settings[IPHONEOS_DEPLOYMENT_TARGET]?.singleOrNull() }
+            .mapNotNull { settings -> settings.named(IPHONEOS_DEPLOYMENT_TARGET).singleOrNull() }
             .mapNotNull { location -> deploymentTargetValue(text, location.assignmentRange) }
             .minWithOrNull { left, right -> compareAppleVersions(left, right) }
     }

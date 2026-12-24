@@ -7,65 +7,52 @@ import org.junit.jupiter.api.Test
 
 class PbxprojRewriteTest {
 
-    private fun rewriteFragment(
-        original: String,
-        marketingVersion: String?,
-        buildNumber: String?,
-        appName: String?,
-        bundleId: String?,
-        locales: List<String>?,
-    ) = rewritePbxproj(
-        original, marketingVersion, buildNumber, appName, bundleId, locales,
-        allowUnscopedFragment = true,
-    )
-
-    private val sample = """
-        MARKETING_VERSION = 0.0.1;
+    private val sample = appProject(
+        """
         CURRENT_PROJECT_VERSION = 1;
-        PRODUCT_NAME = Old;
         INFOPLIST_KEY_CFBundleDisplayName = Old;
         INFOPLIST_KEY_CFBundleName = Old;
+        MARKETING_VERSION = 0.0.1;
         PRODUCT_BUNDLE_IDENTIFIER = com.old.id;
-        knownRegions = (
-                        Base,
-                        en,
-                    );
-    """.trimIndent()
+        PRODUCT_NAME = Old;
+        """.trimIndent(),
+    )
 
     @Test
     fun `rewrites version, name, bundle id, locales`() {
-        val r = rewriteFragment(sample, "2.3.4", "42", "New App", "com.new.id", null)
+        val r = rewritePbxproj(sample, "2.3.4", "42", "New App", "com.new.id", null)
         assertTrue(r.text.contains("MARKETING_VERSION = 2.3.4;"))
         assertTrue(r.text.contains("CURRENT_PROJECT_VERSION = 42;"))
         assertTrue(r.text.contains("PRODUCT_NAME = \"New App\";"))
         assertTrue(r.text.contains("INFOPLIST_KEY_CFBundleDisplayName = \"New App\";"))
         assertTrue(r.text.contains("PRODUCT_BUNDLE_IDENTIFIER = com.new.id;"))
-        assertTrue(r.warnings.isEmpty())
+        assertTrue(r.warnings.isEmpty(), r.warnings.toString())
     }
 
     @Test
     fun `dollar in app name does not crash and stays literal`() {
         // The bug: replace(Regex, String) treats $ as a group reference and throws.
-        val r = rewriteFragment(sample, null, null, "Cost\$ Money", null, null)
+        val r = rewritePbxproj(sample, null, null, "Cost\$ Money", null, null)
         assertTrue(r.text.contains("PRODUCT_NAME = \"Cost\$ Money\";"), r.text)
     }
 
     @Test
     fun `backslash and quote in app name are pbxproj-escaped`() {
-        val r = rewriteFragment(sample, null, null, "A\"B\\C", null, null)
+        val r = rewritePbxproj(sample, null, null, "A\"B\\C", null, null)
         assertTrue(r.text.contains("PRODUCT_NAME = \"A\\\"B\\\\C\";"), r.text)
     }
 
     @Test
-    fun `missing knownRegions block warns instead of silently dropping`() {
-        val r = rewriteFragment("PRODUCT_NAME = X;", null, null, null, null, listOf("en"))
+    fun `missing knownRegions block fails instead of silently dropping`() {
+        val original = sample.replace("knownRegions = ( Base, en, );", "")
+        val r = rewritePbxproj(original, null, null, null, null, listOf("en"))
         assertTrue(r.errors.any { it.contains("knownRegions") }, r.errors.toString())
-        assertEquals("PRODUCT_NAME = X;", r.text)
+        assertEquals(original, r.text)
     }
 
     @Test
     fun `untouched when nothing requested`() {
-        val r = rewriteFragment(sample, null, null, null, null, null)
+        val r = rewritePbxproj(sample, null, null, null, null, null)
         assertEquals(sample, r.text)
         assertTrue(r.warnings.isEmpty())
     }
@@ -74,7 +61,7 @@ class PbxprojRewriteTest {
     fun `invalid migration values are bounded and leave the project untouched`() {
         val hostile = "line\n" + "9".repeat(10_000)
 
-        val r = rewriteFragment(sample, hostile, hostile, hostile, hostile, null)
+        val r = rewritePbxproj(sample, hostile, hostile, hostile, hostile, null)
 
         assertEquals(sample, r.text)
         assertTrue(r.errors.size == 4, r.errors.toString())
@@ -86,29 +73,27 @@ class PbxprojRewriteTest {
     // the target name is never corrupted. --------------------------------------
     @Test
     fun `does not corrupt a sibling key that ends with the target name`() {
-        val src = "MY_PRODUCT_NAME = KeepMe;\nPRODUCT_NAME = Old;"
-        val r = rewriteFragment(src, null, null, "New", null, null)
+        val src = appProject("MY_PRODUCT_NAME = KeepMe;\nPRODUCT_NAME = Old;")
+        val r = rewritePbxproj(src, null, null, "New", null, null)
         assertTrue(r.text.contains("MY_PRODUCT_NAME = KeepMe;"), r.text)
-        assertTrue(r.text.contains("PRODUCT_NAME = \"New\";"), r.text)
+        assertTrue(r.text.contains("PRODUCT_NAME = New;"), r.text)
     }
 
     // --- F3: a quoted value containing ';' is not split mid-string. ------------
     @Test
     fun `rewrites a quoted value that contains a semicolon without splitting it`() {
-        val src = "PRODUCT_NAME = \"App; Inc\";"
-        val r = rewriteFragment(src, null, null, "New", null, null)
-        assertEquals("PRODUCT_NAME = \"New\";", r.text)
+        val src = appProject("PRODUCT_NAME = \"App; Inc\";")
+        val r = rewritePbxproj(src, null, null, "New", null, null)
+        assertEquals(appProject("PRODUCT_NAME = New;"), r.text)
     }
 
     // --- F3: a value missing its terminating ';' can't swallow later lines. ----
     @Test
     fun `a setting missing its semicolon does not eat the following line`() {
-        val src = "PRODUCT_NAME = brokenNoSemicolon\nPRODUCT_BUNDLE_IDENTIFIER = com.keep.me;"
-        val r = rewriteFragment(src, null, null, "New", "com.new.id", null)
-        // A malformed requested assignment aborts the whole fragment plan; the
-        // valid sibling is not partially committed.
-        assertTrue(r.text.contains("PRODUCT_NAME = brokenNoSemicolon"), r.text)
-        assertTrue(r.text.contains("PRODUCT_BUNDLE_IDENTIFIER = com.keep.me;"), r.text)
+        val src = appProject("PRODUCT_NAME = brokenNoSemicolon\nPRODUCT_BUNDLE_IDENTIFIER = com.keep.me;")
+        val r = rewritePbxproj(src, null, null, "New", "com.new.id", null)
+        // A malformed assignment aborts the whole plan. The valid sibling is not changed on its own.
+        assertEquals(src, r.text)
         assertTrue(r.errors.any { it.contains("PRODUCT_NAME") }, r.errors.toString())
     }
 
@@ -197,7 +182,7 @@ class PbxprojRewriteTest {
         val r = rewritePbxproj(multiTarget, "1.2.3", "27", "Probe", "com.probe.app", null)
 
         // App target: updated.
-        assertTrue(r.text.contains("PRODUCT_NAME = \"Probe\";"), r.text)
+        assertTrue(r.text.contains("PRODUCT_NAME = Probe;"), r.text)
         assertTrue(r.text.contains("PRODUCT_BUNDLE_IDENTIFIER = com.probe.app;"), r.text)
         assertTrue(r.text.contains("MARKETING_VERSION = 1.2.3;"), r.text)
         assertTrue(r.text.contains("CURRENT_PROJECT_VERSION = 27;"), r.text)
@@ -209,7 +194,7 @@ class PbxprojRewriteTest {
         // The host app's id must appear exactly once now (only the app config), never
         // leaking into the two child targets.
         assertEquals(1, Regex("PRODUCT_BUNDLE_IDENTIFIER = com\\.probe\\.app;").findAll(r.text).count(), r.text)
-        assertTrue(r.warnings.all { it.contains("INFOPLIST_KEY") }, r.warnings.toString())
+        assertEquals(emptyList<String>(), r.warnings)
     }
 
     @Test
@@ -235,7 +220,7 @@ class PbxprojRewriteTest {
     }
 
     @Test
-    fun `missing selected AppIcon build setting aborts without changing the project`() {
+    fun `a setting the configuration does not state is added in key order`() {
         val result = rewritePbxproj(
             original = multiTarget,
             marketingVersion = null,
@@ -246,11 +231,49 @@ class PbxprojRewriteTest {
             appIconName = "AppIcon",
         )
 
-        assertEquals(multiTarget, result.text)
-        assertTrue(
-            result.errors.any { it.contains("missing required ASSETCATALOG_COMPILER_APPICON_NAME") },
-            result.errors.toString(),
-        )
+        assertTrue(result.errors.isEmpty(), result.errors.toString())
+        val expected = multiTarget.replace(Regex("( +)CURRENT_PROJECT_VERSION = 1;")) {
+            "${it.groupValues[1]}ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;\n${it.value}"
+        }
+        assertEquals(expected, result.text)
+        assertEquals(setOf("ASSETCATALOG_COMPILER_APPICON_NAME"), result.changedSettings)
+    }
+
+    @Test
+    fun `added settings fit every shape of the dictionary and stay on a second run`() {
+        val indent = " ".repeat(20)
+        listOf(
+            // Between two settings, on their own lines.
+            "{\n${indent}CLANG = YES;\n${indent}SWIFT_VERSION = 5.0;\n$indent}" to
+                "{\n${indent}CLANG = YES;\n${indent}PRODUCT_BUNDLE_IDENTIFIER = com.new.id;\n${indent}PRODUCT_NAME = New;" +
+                "\n${indent}SWIFT_VERSION = 5.0;\n$indent}",
+            // After the last setting.
+            "{\n${indent}CLANG = YES;\n$indent}" to
+                "{\n${indent}CLANG = YES;\n${indent}PRODUCT_BUNDLE_IDENTIFIER = com.new.id;\n${indent}PRODUCT_NAME = New;\n$indent}",
+            // Before a setting that the same run changes.
+            "{\n${indent}PRODUCT_NAME = Old;\n$indent}" to
+                "{\n${indent}PRODUCT_BUNDLE_IDENTIFIER = com.new.id;\n${indent}PRODUCT_NAME = New;\n$indent}",
+            "{\n$indent}" to
+                "{\n$indent\tPRODUCT_BUNDLE_IDENTIFIER = com.new.id;\n$indent\tPRODUCT_NAME = New;\n$indent}",
+            "{ CLANG = YES; }" to "{ CLANG = YES; PRODUCT_BUNDLE_IDENTIFIER = com.new.id; PRODUCT_NAME = New; }",
+            "{ SWIFT_VERSION = 5.0; }" to
+                "{ PRODUCT_BUNDLE_IDENTIFIER = com.new.id; PRODUCT_NAME = New; SWIFT_VERSION = 5.0; }",
+            "{}" to "{ PRODUCT_BUNDLE_IDENTIFIER = com.new.id; PRODUCT_NAME = New; }",
+            "{ }" to "{ PRODUCT_BUNDLE_IDENTIFIER = com.new.id; PRODUCT_NAME = New; }",
+        ).forEach { (before, after) ->
+            listOf("\n", "\r\n").forEach { newline ->
+                val template = appProject("@@").replace("{ @@ }", "@@")
+                val original = template.replace("@@", before).replace("\n", newline)
+
+                val first = rewritePbxproj(original, null, null, "New", "com.new.id", null)
+
+                assertTrue(first.errors.isEmpty(), first.errors.toString())
+                assertEquals(template.replace("@@", after).replace("\n", newline), first.text)
+                val second = rewritePbxproj(first.text, null, null, "New", "com.new.id", null)
+                assertEquals(first.text, second.text)
+                assertEquals(emptySet<String>(), second.changedSettings)
+            }
+        }
     }
 
     @Test
@@ -279,7 +302,7 @@ class PbxprojRewriteTest {
     // CURRENT_PROJECT_VERSION without touching MARKETING_VERSION. -----------------
     @Test
     fun `build number alone updates CURRENT_PROJECT_VERSION only`() {
-        val r = rewriteFragment(sample, null, "42", null, null, null)
+        val r = rewritePbxproj(sample, null, "42", null, null, null)
         assertTrue(r.text.contains("CURRENT_PROJECT_VERSION = 42;"), r.text)
         assertTrue(r.text.contains("MARKETING_VERSION = 0.0.1;"), r.text) // untouched
     }
@@ -293,7 +316,7 @@ class PbxprojRewriteTest {
     }
 
     @Test
-    fun `bare fragment requires an explicit test-only opt in`() {
+    fun `a bare settings fragment is refused`() {
         val bare = rewritePbxproj("PRODUCT_NAME = Old;", null, null, "Probe", null, null)
         assertTrue(bare.errors.isNotEmpty())
         assertEquals("PRODUCT_NAME = Old;", bare.text)
@@ -374,7 +397,6 @@ class PbxprojRewriteTest {
         val second = rewritePbxproj(first.text, null, null, null, "com.example.my-app", listOf("en", "pt-BR"))
         assertEquals(first.text, second.text)
         assertEquals(emptySet<String>(), second.changedSettings)
-        assertEquals(emptySet<String>(), second.reformattedSettings)
     }
 
     @Test
@@ -384,31 +406,52 @@ class PbxprojRewriteTest {
         assertTrue(r.errors.isEmpty(), r.errors.toString())
         // Only PRODUCT_NAME moves, from $(TARGET_NAME) to Probe. The rest is already right.
         assertEquals(setOf("PRODUCT_NAME"), r.changedSettings)
-        assertEquals(emptySet<String>(), r.reformattedSettings)
     }
 
     @Test
-    fun `a difference in quotes only is reformatting`() {
-        // Same values, other spelling: the name without quotes, the version with them.
-        val original = appProject("MARKETING_VERSION = \"1.4.0\"; PRODUCT_NAME = Jetzy;")
+    fun `a value that is already right keeps its spelling`() {
+        // Xcode leaves Jetzy without quotes and puts AppIcon-Debug in quotes. Other tools do not.
+        listOf(
+            "ASSETCATALOG_COMPILER_APPICON_NAME = \"AppIcon-Debug\"; MARKETING_VERSION = \"1.4.0\"; PRODUCT_NAME = Jetzy;",
+            "ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-Debug; MARKETING_VERSION = 1.4.0; PRODUCT_NAME = \"Jetzy\";",
+        ).forEach { settings ->
+            val original = appProject(settings)
 
-        val r = rewritePbxproj(original, "1.4.0", null, "Jetzy", null, null)
+            val r = rewritePbxproj(original, "1.4.0", null, "Jetzy", null, null, appIconName = "AppIcon-Debug")
 
-        assertTrue(r.errors.isEmpty(), r.errors.toString())
-        assertEquals(emptySet<String>(), r.changedSettings)
-        assertEquals(setOf("MARKETING_VERSION", "PRODUCT_NAME"), r.reformattedSettings)
+            assertTrue(r.errors.isEmpty(), r.errors.toString())
+            assertEquals(original, r.text)
+            assertEquals(emptySet<String>(), r.changedSettings)
+        }
     }
 
     @Test
-    fun `knownRegions in a different order is reformatting`() {
-        // Xcode lists en before Base; KiteConfig writes Base first.
+    fun `knownRegions that hold every region keep their order`() {
+        // Xcode lists en before Base.
         val original = appProject("PRODUCT_NAME = App;", knownRegions = "( en, Base, )")
 
         val r = rewritePbxproj(original, null, null, null, null, listOf("en"))
 
         assertTrue(r.errors.isEmpty(), r.errors.toString())
+        assertEquals(original, r.text)
         assertEquals(emptySet<String>(), r.changedSettings)
-        assertEquals(setOf("knownRegions"), r.reformattedSettings)
+    }
+
+    @Test
+    fun `new regions are added at the end and the others are not touched`() {
+        listOf(
+            "( en, Base, )" to "( en, Base, \"pt-BR\", fr, )",
+            "( en, Base )" to "( en, Base, \"pt-BR\", fr )",
+            "( en )" to "( en, Base, \"pt-BR\", fr )",
+            "(\n\t\ten,\n\t\tBase,\n\t)" to "(\n\t\ten,\n\t\tBase,\n\t\t\"pt-BR\",\n\t\tfr,\n\t)",
+        ).forEach { (before, after) ->
+            val r = rewritePbxproj(
+                appProject("PRODUCT_NAME = App;", knownRegions = before), null, null, null, null, listOf("en", "pt-BR", "fr"),
+            )
+
+            assertTrue(r.errors.isEmpty(), r.errors.toString())
+            assertEquals(appProject("PRODUCT_NAME = App;", knownRegions = after), r.text)
+        }
     }
 
     @Test
@@ -437,8 +480,7 @@ class PbxprojRewriteTest {
     }
 
     @Test
-    fun `a key that changes in one configuration is not also listed as reformatted`() {
-        // One configuration only lacks the quotes; the other still holds an old name.
+    fun `a name that changes in one configuration leaves the other one alone`() {
         val aligned = checkNotNull(javaClass.getResourceAsStream("/fixtures/AlignedApp.xcodeproj/project.pbxproj"))
             .bufferedReader().use { it.readText() }
         val lastAssignment = aligned.lastIndexOf("PRODUCT_NAME = Jetzy;")
@@ -448,7 +490,6 @@ class PbxprojRewriteTest {
 
         assertTrue(r.errors.isEmpty(), r.errors.toString())
         assertEquals(setOf("PRODUCT_NAME"), r.changedSettings)
-        assertEquals(emptySet<String>(), r.reformattedSettings)
     }
 
     /** Two configurations on one application target, so a per-configuration value has somewhere to differ. */
@@ -513,9 +554,9 @@ class PbxprojRewriteTest {
         val release = r.text.substringAfter("name = Debug;").substringBefore("name = Release;")
         assertTrue(debug.contains("PRODUCT_BUNDLE_IDENTIFIER = com.example.jetzy.debug;"), r.text)
         assertTrue(debug.contains("PRODUCT_NAME = \"Jetzy Dev\";"), r.text)
-        assertTrue(debug.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-Debug;"), r.text)
+        assertTrue(debug.contains("ASSETCATALOG_COMPILER_APPICON_NAME = \"AppIcon-Debug\";"), r.text)
         assertTrue(release.contains("PRODUCT_BUNDLE_IDENTIFIER = com.example.jetzy;"), r.text)
-        assertTrue(release.contains("PRODUCT_NAME = \"Jetzy\";"), r.text)
+        assertTrue(release.contains("PRODUCT_NAME = Jetzy;"), r.text)
         assertTrue(release.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"), r.text)
         assertEquals(
             setOf("PRODUCT_BUNDLE_IDENTIFIER", "PRODUCT_NAME", "ASSETCATALOG_COMPILER_APPICON_NAME"),
@@ -536,7 +577,7 @@ class PbxprojRewriteTest {
         assertTrue(r.errors.isEmpty(), r.errors.toString())
         val debug = r.text.substringBefore("name = Debug;")
         assertTrue(debug.contains("PRODUCT_BUNDLE_IDENTIFIER = com.example.jetzy.debug;"), r.text)
-        assertTrue(debug.contains("PRODUCT_NAME = \"Jetzy\";"), r.text)
+        assertTrue(debug.contains("PRODUCT_NAME = Jetzy;"), r.text)
         assertTrue(debug.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"), r.text)
     }
 
@@ -591,7 +632,6 @@ class PbxprojRewriteTest {
         assertTrue(second.errors.isEmpty(), second.errors.toString())
         assertEquals(first.text, second.text)
         assertEquals(emptySet<String>(), second.changedSettings)
-        assertEquals(emptySet<String>(), second.reformattedSettings)
     }
 
     @Test
