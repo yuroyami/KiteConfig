@@ -21,8 +21,11 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 import java.awt.Color
@@ -50,12 +53,12 @@ import java.security.MessageDigest
  *
  * | Rail | Behaviour |
  * |---|---|
- * | Explicit only | never runs as part of an ordinary build; you invoke it by name |
+ * | Explicit only | runs when you invoke it by name. An ordinary build runs it only with `autoApply` on |
  * | Authorized | the matching DSL block must be configured, or the task is skipped |
  * | `-Pkiteconfig.dryRun=true` | reports what it would write **and remove**, changes nothing |
  * | `-Pkiteconfig.backups=true` | keeps a recovery copy before replacing anything (default) |
  * | Ownership | refuses to overwrite or delete a file it does not own |
- * | Atomic | staged then swapped, so an interrupted run leaves the tree intact |
+ * | Atomic per file | each file is replaced in one step. A failed run is rolled back, a killed run can be repeated |
  *
  * Both `-P` switches accept exactly `true` or `false`; anything else fails the
  * build rather than being read as `false`.
@@ -76,14 +79,18 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
         debugVariant.convention(false)
     }
 
-    /** Validated explicitly so configured-but-missing files receive actionable plugin diagnostics. */
-    @get:Internal
+    /**
+     * The art. Declared as inputs, so a task that makes the art runs first.
+     *
+     * [InputFiles] accepts a missing file, unlike InputFile. This task reports that itself, with the DSL name.
+     */
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val foregroundPng: RegularFileProperty
 
-    @get:Internal
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val backgroundPng: RegularFileProperty
 
-    @get:Internal
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
     abstract val overlayPng: RegularFileProperty
 
     @get:[Input Optional] abstract val backgroundColorHex: Property<String>
@@ -203,38 +210,27 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
         )
         warnOnOrphanIcons(outDir)
 
-        if (dry) {
-            rendered.keys.forEach { logger.lifecycle("[kiteConfig][dry-run] would write iOS AppIcon file: $it") }
-            return
-        }
-
         val catalogIdentity = catalogIdentity(projectRootDir.asFile.get(), outDir)
         val metadataBase = (outDir.parentFile?.parentFile ?: outDir.parentFile ?: outDir)
             .resolve(".kiteconfig/$catalogIdentity")
-        val ownershipManifest = metadataBase.resolve("owned-files-v1")
-        if (backup.getOrElse(true)) {
-            OwnedOutputSafety.replaceInstalledFilesWithBackup(
-                installationRoot = outDir,
-                manifestFile = ownershipManifest,
-                backupRoot = backupDir.asFile.get().resolve(catalogIdentity),
-                projectRoot = projectRootDir.asFile.get(),
-                owner = catalogIdentity,
-                files = rendered,
-                inputFingerprint = inputFingerprint,
-            )
-        } else {
-            OwnedOutputSafety.replaceInstalledFiles(
-                installationRoot = outDir,
-                manifestFile = ownershipManifest,
-                projectRoot = projectRootDir.asFile.get(),
-                owner = catalogIdentity,
-                files = rendered,
-                inputFingerprint = inputFingerprint,
-            )
-        }
-
         val catalogLabel = if (debugVariant.getOrElse(false)) "iOS debug AppIcon" else "iOS AppIcon"
-        logger.lifecycle("[kiteConfig] $catalogLabel synced from ${fgFile.name} + $bgDescription (1024×1024 opaque).")
+        val installer = LogoInstaller(
+            label = "$catalogLabel file",
+            installationRoot = outDir,
+            manifestFile = metadataBase.resolve("owned-files-v1"),
+            backupRoot = backupDir.asFile.get().resolve(catalogIdentity).takeIf { backup.getOrElse(true) },
+            projectRoot = projectRootDir.asFile.get(),
+            owner = catalogIdentity,
+            files = rendered,
+            inputFingerprint = inputFingerprint,
+        )
+        if (dry) {
+            installer.preview(logger)
+        } else if (installer.install()) {
+            logger.lifecycle("[kiteConfig] $catalogLabel synced from ${fgFile.name} + $bgDescription (1024×1024 opaque).")
+        } else {
+            logger.info("[kiteConfig] $catalogLabel is up to date.")
+        }
     }
 
     private fun decodeLogo(file: File, label: String): LogoPngSnapshot = try {

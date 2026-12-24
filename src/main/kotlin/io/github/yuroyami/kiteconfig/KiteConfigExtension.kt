@@ -245,9 +245,8 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
 
     /** Dark resources are produced once a dark value exists, unless a platform declines. */
     internal fun splashDarkEnabledFor(p: KitePlatform): Provider<Boolean> {
-        val declared = effectiveSplashDarkImageFor(p).map { true }
-            .orElse(effectiveSplashDarkColorFor(p).map { true })
-            .orElse(false)
+        val declared = declared(effectiveSplashDarkImageFor(p))
+            .zip(declared(effectiveSplashDarkColorFor(p))) { image, color -> image || color }
         return platformExtension(p).splashDetails.dark.enabled
             .orElse(splash.dark.enabled)
             .orElse(declared)
@@ -446,7 +445,15 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
 
     /** [p] has art: its own foreground, or the shared one. */
     private fun logoDeclaredFor(p: KitePlatform): Provider<Boolean> =
-        effectiveLogoForegroundFor(p).map { true }.orElse(false)
+        declared(effectiveLogoForegroundFor(p))
+
+    /**
+     * True once [value] is set.
+     *
+     * A file property can hold the output of a task. Gradle refuses to map such a value before the
+     * task has run, but it can always say whether the value is there.
+     */
+    internal fun declared(value: Provider<*>): Provider<Boolean> = providers.provider { value.isPresent }
 
     /** The shared plate color, absent when the shared background is an image. */
     internal val rootLogoBackgroundColor: Provider<String>
@@ -454,7 +461,7 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
 
     /** Art was configured somewhere, which is what turns the topic on. */
     internal val logoDeclared: Provider<Boolean>
-        get() = logo.foreground.map { true }.orElse(false)
+        get() = declared(logo.foreground)
 
     // ------------------------------------------------------------------- Debug
 
@@ -576,11 +583,9 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal fun debugLogoDeclaredFor(p: KitePlatform): Provider<Boolean> {
         val corner = debugCornerFor(p) ?: return no()
         fun declared(scope: KiteLogoScope): Provider<Boolean> =
-            scope.foreground.map { true }
-                .orElse(scope.background.map { true })
-                .orElse(scope.foregroundScale.map { true })
-                .orElse(scope.overlay.map { true })
-                .orElse(false)
+            providers.provider {
+                listOf(scope.foreground, scope.background, scope.foregroundScale, scope.overlay).any { it.isPresent }
+            }
         return declared(corner.logoDetails).zip(declared(debug.logoDetails)) { a, b -> a || b }
     }
 
