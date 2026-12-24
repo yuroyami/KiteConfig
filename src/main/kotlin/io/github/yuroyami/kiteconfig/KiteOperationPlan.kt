@@ -1,9 +1,9 @@
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.BACKUP_SUFFIX
 import io.github.yuroyami.kiteconfig.core.iosSplashCatalogIdentity
 import io.github.yuroyami.kiteconfig.core.iosSplashManifestFile
 import io.github.yuroyami.kiteconfig.core.iosSplashOwnedPaths
+import io.github.yuroyami.kiteconfig.core.textBackupFile
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
 import java.io.File
@@ -163,7 +163,7 @@ internal object KiteOperationPlanner {
         val backups = ext.effectiveBackups.get()
         fun addTextTarget(file: File) {
             add(file.path)
-            if (backups) add(file.path + BACKUP_SUFFIX)
+            if (backups) add(textBackupFile(root.projectDir, file).path)
         }
 
         if (KiteOperation.IOS_PROJECT in operations) {
@@ -207,7 +207,7 @@ internal object KiteOperationPlanner {
                 add(manifest.path + ".lock")
             }
         }
-        if (KiteOperation.ANDROID_LEGACY_ICONS in operations) {
+        if (backups && KiteOperation.ANDROID_LEGACY_ICONS in operations) {
             val recovery = root.projectDir.resolve(".kiteconfig/recovery/android-logo")
             add(recovery.path)
             add(recovery.resolve("removal-provenance.tsv").path)

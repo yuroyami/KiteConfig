@@ -11,6 +11,7 @@ import io.github.yuroyami.kiteconfig.core.deriveLinuxPackageName
 import io.github.yuroyami.kiteconfig.core.deriveUpgradeUuid
 import io.github.yuroyami.kiteconfig.core.diagnosticSafeText
 import io.github.yuroyami.kiteconfig.core.iosAppIconCatalogName
+import io.github.yuroyami.kiteconfig.core.parkedRewriteOriginal
 import io.github.yuroyami.kiteconfig.core.rewritePbxproj
 import io.github.yuroyami.kiteconfig.core.sanitizeInfoPlist
 import io.github.yuroyami.kiteconfig.core.validateAppleBundleId
@@ -1030,6 +1031,28 @@ internal object KiteConfigDiagnosticEngine {
         }
     }
 
+    /** Reports a missing [file] whose original lies hidden beside it, because an older version was stopped there. */
+    private fun MutableList<KiteConfigDiagnostic>.diagnoseParkedOriginal(
+        context: KiteConfigDiagnosticContext,
+        file: File,
+        code: String,
+        title: String,
+    ): Boolean {
+        val parked = runCatching { parkedRewriteOriginal(file) }.getOrNull() ?: return false
+        add(
+            diagnostic(
+                code,
+                KiteConfigDiagnosticSeverity.ERROR,
+                title,
+                "${context.shortPath(file)} is missing. An earlier run was stopped while it replaced the file, " +
+                    "and the original is at ${context.shortPath(parked)}.",
+                "Run kiteApplyIos to put it back, or rename that file yourself.",
+                location = parked.path,
+            ),
+        )
+        return true
+    }
+
     private fun MutableList<KiteConfigDiagnostic>.diagnoseInfoPlist(context: KiteConfigDiagnosticContext) {
         if (!context.syncIos || !context.sanitizeIosProject) {
             add(diagnostic("KTCNFG010", KiteConfigDiagnosticSeverity.SKIPPED, "iOS Info.plist", "Source-plist sanitization is disabled."))
@@ -1038,6 +1061,7 @@ internal object KiteConfigDiagnosticEngine {
         val plist = context.infoPlistFile
         if (plist == null) return
         val plistExists = safeExists(context, plist, "KTCNFG010", "iOS Info.plist") ?: return
+        if (!plistExists && diagnoseParkedOriginal(context, plist, "KTCNFG010", "iOS Info.plist")) return
         if (!plistExists && !context.infoPlistExplicit) {
             // A project that generates its plist has no source file. kiteApply skips it too.
             add(
@@ -1199,7 +1223,9 @@ internal object KiteConfigDiagnosticEngine {
         val pbxproj = context.pbxprojFile
         if (pbxproj != null && validIosTargetNames(context.iosTargetNames)) {
             val pbxprojExists = safeExists(context, pbxproj, "KTCNFG020", "iOS pbxproj")
-            if (pbxprojExists == false && !context.pbxprojExplicit) {
+            if (pbxprojExists == false && diagnoseParkedOriginal(context, pbxproj, "KTCNFG020", "iOS pbxproj")) {
+                // Reported. The checks below need the file.
+            } else if (pbxprojExists == false && !context.pbxprojExplicit) {
                 // A project without an Xcode tree has no settings to check. kiteApply skips it too.
                 add(
                     diagnostic(

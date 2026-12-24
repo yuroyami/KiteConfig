@@ -13,32 +13,33 @@ import org.gradle.work.DisableCachingByDefault
  * One-shot migration helper: removes app-logo files that would otherwise sit as
  * orphans or actively break the resource merge after adopting the FG+BG pipeline.
  *
+ * The Android logo task takes these files over by itself, so `kiteApplyAndroid` does not
+ * run this one. It does nothing until that task has installed the new icons.
+ *
  * Files migrated (only when present):
  *  - `${androidResDir}/drawable/ic_launcher.xml`: pre-FG/BG generated artifact.
  *  - `${androidResDir}/values/ic_launcher_background.xml`: pre-FG/BG artifact.
  *  - template launcher icons under each `mipmap-<density>` dir (typically
  *    `ic_launcher.webp` from the Android Studio wizard) that collide with the
  *    generated `.png` of the same stem and fail AAPT2's merge.
- *  - on first contact only, any existing file at a path the current installer
- *    will claim, including Android Studio's adaptive-icon XML wrappers and
- *    same-name PNGs. Once an ownership manifest exists, current managed outputs
- *    are preserved and only the sync task may validate or replace them.
+ *
+ * A file at a path the logo task installs is never touched here.
  *
  * This task never assumes a familiar filename implies plugin ownership. Every
  * candidate is copied to a checksummed durable `.kiteconfig/recovery` backup and recorded in a
- * provenance manifest before the original is removed. Honors `dryRun` (lists what
+ * provenance manifest before the original is removed, also with backups off. Honors `dryRun` (lists what
  * it would migrate, writes/removes nothing).
  *
  * ## Safety rails on every source-writing task
  *
  * | Rail | Behaviour |
  * |---|---|
- * | Explicit only | never runs as part of an ordinary build; you invoke it by name |
+ * | Explicit only | runs when you invoke it by name. An ordinary build runs it only with `autoApply` on |
  * | Authorized | the matching DSL block must be configured, or the task is skipped |
  * | `-Pkiteconfig.dryRun=true` | reports what it would write **and remove**, changes nothing |
  * | `-Pkiteconfig.backups=true` | keeps a recovery copy before replacing anything (default) |
  * | Ownership | refuses to overwrite or delete a file it does not own |
- * | Atomic | staged then swapped, so an interrupted run leaves the tree intact |
+ * | Atomic per file | each file is replaced in one step. A failed run is rolled back, a killed run can be repeated |
  *
  * Both `-P` switches accept exactly `true` or `false`; anything else fails the
  * build rather than being read as `false`.
@@ -81,28 +82,21 @@ internal abstract class CleanupLegacyAppLogoArtifactsTask : DefaultTask() {
         )
         OwnedOutputSafety.requireSafePath(resDir, "Android legacy-logo cleanup root")
 
-        val legacy = listOf(
-            "drawable/ic_launcher.xml",
-            "values/ic_launcher_background.xml",
-        ).map { resDir.resolve(it) }
-
         val ownershipManifest = resDir.parentFile.resolve(".kiteconfig/android-logo-owned-files-v1")
+        if (!ownershipManifest.isFile) {
+            logger.lifecycle(
+                "[kiteConfig] No logo artifact was removed, because KiteConfig has not installed launcher icons " +
+                    "yet. kiteApplyAndroid installs them and takes over the old ones.",
+            )
+            return
+        }
         val migrated = OwnedOutputSafety.withInstallationLock(ownershipManifest, projectRootDir.asFile.get()) {
-            // Before first contact, clear every path the installer will claim so
-            // Android Studio templates are recoverably taken over. Once an
-            // ownership manifest exists, those current outputs are deliberately
-            // excluded: the sync task alone may validate/replace managed files.
-            val currentInstallerPaths = if (ownershipManifest.exists()) {
-                emptyList()
-            } else {
-                SyncAndroidLogoTask.OUTPUT_RELATIVE_PATHS.map(resDir::resolve)
-            }
-            val targets = legacy + currentInstallerPaths + SyncAndroidLogoTask.collidingTemplateIcons(resDir)
             OwnedOutputSafety.backupThenRemove(
                 installationRoot = resDir,
                 backupRoot = backupDir.asFile.get(),
                 projectRoot = projectRootDir.asFile.get(),
-                candidates = targets,
+                candidates = SyncAndroidLogoTask.LEGACY_RELATIVE_PATHS.map(resDir::resolve) +
+                    SyncAndroidLogoTask.collidingTemplateIcons(resDir),
                 dryRun = dry,
             )
         }

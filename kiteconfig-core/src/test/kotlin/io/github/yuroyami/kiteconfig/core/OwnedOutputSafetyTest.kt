@@ -161,7 +161,7 @@ class OwnedOutputSafetyTest {
         assertArrayEquals(original, Files.readAllBytes(external))
         assertFalse(
             Files.list(target.parent).use { entries ->
-                entries.anyMatch { it.fileName.toString().contains(".rollback-current-") }
+                entries.anyMatch { it.fileName.toString().endsWith(".tmp") }
             },
             "the parked symlink must have been restored instead of leaked",
         )
@@ -303,6 +303,136 @@ class OwnedOutputSafetyTest {
         val recoveryCopy = directory.resolve("build/recovery").walkTopDown()
             .first { it.isFile && it.name == target.name }
         assertArrayEquals(original, recoveryCopy.readBytes())
+    }
+
+    private fun installTo(root: File, files: Map<String, ByteArray>, backups: Boolean = true) =
+        OwnedOutputSafety.installWithTakeover(
+            installationRoot = root.resolve("res"),
+            manifestFile = root.resolve(".kiteconfig/owned-files-v1"),
+            backupRoot = root.resolve(".kiteconfig/recovery").takeIf { backups },
+            projectRoot = root,
+            owner = "test",
+            files = files,
+        )
+
+    /** Git for Windows checks text out with CRLF line ends by default. */
+    @Test
+    fun `a CRLF checkout of an XML or JSON output is not a manual edit`() {
+        val files = mapOf("a.xml" to "<a>\n</a>\n".toByteArray(), "b.json" to "{\n}\n".toByteArray(), "c.png" to "x\ny".toByteArray())
+        installTo(directory, files)
+        val receipt = directory.resolve(".kiteconfig/owned-files-v1")
+        directory.resolve("res/a.xml").writeText("<a>\r\n</a>\r\n")
+        directory.resolve("res/b.json").writeText("{\r\n}\r\n")
+
+        assertEquals(
+            emptyList<String>(),
+            OwnedOutputSafety.inspectInstalledFiles(directory.resolve("res"), receipt, directory, "test", files.keys),
+        )
+        assertTrue(installTo(directory, files).isEmpty, "the checkout was rewritten")
+        installTo(directory, files + ("a.xml" to "<b/>\n".toByteArray()))
+        assertEquals("<b/>\n", directory.resolve("res/a.xml").readText())
+
+        // Line ends inside a PNG are data.
+        directory.resolve("res/c.png").writeText("x\r\ny")
+        assertThrows(KiteConfigException::class.java) { installTo(directory, files) }
+    }
+
+    @Test
+    fun `the refusal of a modified file names the receipt and never a folder to delete`() {
+        installTo(directory, mapOf("icon.png" to byteArrayOf(1)))
+        directory.resolve("res/icon.png").writeBytes(byteArrayOf(9))
+
+        val message = assertThrows(KiteConfigException::class.java) {
+            installTo(directory, mapOf("icon.png" to byteArrayOf(2)))
+        }.message.orEmpty()
+
+        assertTrue(message.contains(".kiteconfig${File.separator}owned-files-v1"), message)
+        assertTrue(message.contains("delete this one file"), message)
+        assertFalse(message.contains("generated directory"), message)
+
+        // The way out that the message names: without the receipt the file counts as the user's.
+        directory.resolve(".kiteconfig/owned-files-v1").delete()
+        assertEquals(listOf("icon.png"), installTo(directory, mapOf("icon.png" to byteArrayOf(2))).takenOver)
+        assertTrue(
+            directory.resolve(".kiteconfig/recovery").walkTopDown()
+                .any { it.isFile && it.readBytes().contentEquals(byteArrayOf(9)) },
+        )
+    }
+
+    @Test
+    fun `a receipt with git conflict markers is reported as such`() {
+        installTo(directory, mapOf("icon.png" to byteArrayOf(1)))
+        val receipt = directory.resolve(".kiteconfig/owned-files-v1")
+        receipt.writeText(receipt.readText().replaceFirst("owner\ttest\n", "owner\ttest\n<<<<<<< HEAD\n") + "=======\n>>>>>>> logo\n")
+
+        val failure = assertThrows(KiteConfigException::class.java) { installTo(directory, mapOf("icon.png" to byteArrayOf(1))) }
+
+        assertTrue(failure.message.orEmpty().contains("conflict markers"), failure.message)
+    }
+
+    @Test
+    fun `without backups an existing file is taken over and no copy is made`() {
+        val icon = directory.resolve("res/icon.png").apply { parentFile.mkdirs(); writeText("mine") }
+
+        val plan = installTo(directory, mapOf("icon.png" to byteArrayOf(1)), backups = false)
+
+        assertEquals(listOf("icon.png"), plan.takenOver)
+        assertArrayEquals(byteArrayOf(1), icon.readBytes())
+        assertFalse(directory.resolve(".kiteconfig/recovery").exists())
+        assertEquals(listOf("icon.png"), icon.parentFile.list()!!.toList())
+    }
+
+    @Test
+    fun `a plan names what an install would do and changes nothing`() {
+        installTo(directory, mapOf("same.png" to byteArrayOf(1), "new.png" to byteArrayOf(2), "gone.png" to byteArrayOf(3)))
+        val collision = directory.resolve("res/icon.webp").apply { writeText("mine") }
+        val before = directory.walkTopDown().filter { it.isFile }.associate { it.path to it.lastModified() }
+
+        val plan = OwnedOutputSafety.planInstallWithTakeover(
+            installationRoot = directory.resolve("res"),
+            manifestFile = directory.resolve(".kiteconfig/owned-files-v1"),
+            backupRoot = null,
+            projectRoot = directory,
+            owner = "test",
+            files = mapOf("same.png" to byteArrayOf(1), "new.png" to byteArrayOf(4), "more.png" to byteArrayOf(5)),
+            additionalTakeoverFiles = listOf(collision),
+        )
+
+        assertEquals(listOf("more.png"), plan.added)
+        assertEquals(listOf("new.png"), plan.replaced)
+        assertEquals(listOf("gone.png"), plan.removed)
+        assertEquals(listOf("icon.webp"), plan.retired)
+        assertEquals(emptyList<String>(), plan.takenOver)
+        assertEquals(before, directory.walkTopDown().filter { it.isFile }.associate { it.path to it.lastModified() })
+    }
+
+    /** Finder writes .DS_Store into every folder somebody opens. */
+    @Test
+    fun `a file manager's own file does not stop a generated folder`() {
+        val output = directory.resolve("build/out")
+        OwnedOutputSafety.replaceGeneratedTree(output, directory.resolve("build"), "test", mapOf("a/App.kt" to byteArrayOf(1)))
+        val finder = output.resolve("a/.DS_Store").apply { writeText("finder") }
+
+        OwnedOutputSafety.replaceGeneratedTree(output, directory.resolve("build"), "test", mapOf("a/App.kt" to byteArrayOf(2)))
+
+        assertArrayEquals(byteArrayOf(2), output.resolve("a/App.kt").readBytes())
+        assertEquals("finder", finder.readText())
+    }
+
+    @Test
+    fun `installed files get the mode of a normal file and a replaced file keeps its own`() {
+        val posix = Files.getFileStore(directory.toPath()).supportsFileAttributeView("posix")
+        assumeTrue(posix, "the file system has no POSIX modes")
+        val normal = directory.resolve("normal").apply { writeText("x") }
+        fun mode(file: File) = java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(file.toPath()))
+        val executable = directory.resolve("res/tool.png").apply { parentFile.mkdirs(); writeText("mine") }
+        Files.setPosixFilePermissions(executable.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr--"))
+
+        installTo(directory, mapOf("icon.png" to byteArrayOf(1), "tool.png" to byteArrayOf(2)))
+
+        assertEquals(mode(normal), mode(directory.resolve("res/icon.png")))
+        assertEquals(mode(normal), mode(directory.resolve(".kiteconfig/owned-files-v1")))
+        assertEquals("rwxr-xr--", mode(executable))
     }
 
     @Test

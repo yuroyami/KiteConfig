@@ -254,7 +254,9 @@ public class KiteConfigPlugin : Plugin<Project> {
         target.tasks.register("kiteApplyAndroid") {
             group = "kiteconfig"
             description = "Applies the Android source changes: launcher icons and their ownership."
-            dependsOn("kiteInternalAndroidLogo", "kiteInternalLegacyIconCleanup")
+            // The logo task takes over the old icons in the same batch. A second task that removes
+            // them could still run after the logo task failed.
+            dependsOn("kiteInternalAndroidLogo")
         }
         target.tasks.register("kiteApplyIos") {
             group = "kiteconfig"
@@ -1169,7 +1171,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             safeZoneRatio.set(ext.effectiveLogoSafeZone)
             overlayPng.set(ext.effectiveLogoOverlayFor(KitePlatform.ANDROID))
             emitMonochrome.set(ext.android.compileSdk.map { it >= 33 }.orElse(false))
-            cleanupLegacyArtifacts.set(ext.effectiveTakeOverLegacyIcons)
+            backup.set(ext.effectiveBackups)
             outputSinkApproved.set(androidOutputApproved)
             dryRun.set(ext.effectiveDryRun)
             // Resolve lazily: androidAppModule may not be set yet at register time.
@@ -1220,8 +1222,8 @@ public class KiteConfigPlugin : Plugin<Project> {
             javaVersion.set(ext.effectiveJvmTarget)
             propagateInteropOptIns.set(ext.effectiveNativeOptInsEnabled)
             generateIoWorker.set(ext.effectiveIoWorkerEnabled)
-            logoForeground.set(ext.effectiveLogoForeground.map { true }.orElse(false))
-            logoBackground.set(ext.effectiveLogoBackground.map { true }.orElse(false))
+            logoForeground.set(ext.declared(ext.effectiveLogoForeground))
+            logoBackground.set(ext.declared(ext.effectiveLogoBackground))
             logoBackgroundColor.set(ext.effectiveLogoBackgroundColor)
             desktopBundleId.set(root.resilientValue { ext.desktopBundleId.orNull })
             desktopBuildNumber.set(root.resilientValue { ext.effectiveDesktopBuildNumber.orNull })
@@ -1856,6 +1858,10 @@ public class KiteConfigPlugin : Plugin<Project> {
                 // Not finalizeValueOnRead: an early reader would pin an empty list
                 // before locale detection runs. disallowChanges still blocks any
                 // late mutation; projectsEvaluated finalizes the value itself.
+                value.disallowChanges()
+            } else if (value is org.gradle.api.file.RegularFileProperty) {
+                // A file can be the output of a task. A finalized property forgets that task,
+                // and then nothing makes the file before it is read.
                 value.disallowChanges()
             } else {
                 value.finalizeValue()
