@@ -2,7 +2,6 @@
 
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.validateAppleBundleId
 import org.gradle.api.Action
@@ -243,32 +242,19 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
             .orElse(splash.backgroundColor)
             .orElse(effectiveLogoBackgroundColorFor(p))
 
-    /** Dark resources are produced once a dark value exists, unless a platform declines. */
-    internal fun splashDarkEnabledFor(p: KitePlatform): Provider<Boolean> {
-        val declared = declared(effectiveSplashDarkImageFor(p))
-            .zip(declared(effectiveSplashDarkColorFor(p))) { image, color -> image || color }
-        return platformExtension(p).splashDetails.dark.enabled
-            .orElse(splash.dark.enabled)
-            .orElse(declared)
-    }
-
+    /** The dark image for [p]. Absent when none is set, or when `dark { enabled = false }` turns it off there. */
     internal fun effectiveSplashDarkImageFor(p: KitePlatform): Provider<org.gradle.api.file.RegularFile> =
-        platformExtension(p).splashDetails.dark.image.orElse(splash.dark.image)
+        whenSplashDark(p, platformExtension(p).splashDetails.dark.image.orElse(splash.dark.image))
 
+    /** The dark plate for [p], under the same rule as [effectiveSplashDarkImageFor]. */
     internal fun effectiveSplashDarkColorFor(p: KitePlatform): Provider<String> =
-        platformExtension(p).splashDetails.dark.backgroundColor.orElse(splash.dark.backgroundColor)
+        whenSplashDark(p, platformExtension(p).splashDetails.dark.backgroundColor.orElse(splash.dark.backgroundColor))
 
-    internal val effectiveSplashImage: Provider<org.gradle.api.file.RegularFile>
-        get() = effectiveSplashImageFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashColor: Provider<String>
-        get() = effectiveSplashColorFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashDarkImage: Provider<org.gradle.api.file.RegularFile>
-        get() = effectiveSplashDarkImageFor(KitePlatform.ANDROID)
-
-    internal val effectiveSplashDarkColor: Provider<String>
-        get() = effectiveSplashDarkColorFor(KitePlatform.ANDROID)
+    private fun <T : Any> whenSplashDark(p: KitePlatform, value: Provider<T>): Provider<T> =
+        platformExtension(p).splashDetails.dark.enabled
+            .orElse(splash.dark.enabled)
+            .orElse(true)
+            .flatMap { enabled -> if (enabled) value else providers.provider<T> { null } }
 
     internal val effectiveSplashAndroidTheme: Provider<String>
         get() = android.androidSplash.theme
@@ -650,7 +636,6 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         action.execute(desktop)
     }
 
-    private fun <T : Any> objectsProvider(value: T): Provider<T> = providers.provider { value }
 
     /** Gradle's provider factory, injected for the constant providers above. */
     @get:javax.inject.Inject
@@ -977,25 +962,20 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         fun declared(gate: Provider<Boolean>, value: Provider<*>): Provider<Boolean> =
             gate.zip(value.map { true }.orElse(false)) { reaches, exists -> reaches && exists }
 
-        return declared(appNameFlowsTo(KitePlatform.IOS), appName)
-            .zip(declared(versionFlowsTo(KitePlatform.IOS), version)) { name, version -> name || version }
-            .zip(ios.infoPlist.nonExemptEncryption.map { true }.orElse(false)) { a, b -> a || b }
-            .zip(ios.infoPlist.proMotion.map { true }.orElse(false)) { a, b -> a || b }
-            .zip(flowsTo(KitePlatform.IOS)) { needed, selected -> needed && selected }
+        val ios = KitePlatform.IOS
+        val version = declared(versionFlowsTo(ios), effectiveIosMarketingVersion)
+            .zip(declared(versionFlowsTo(ios), this.ios.versionDetails.buildNumber)) { name, build -> name || build }
+        val locales = localesFlowsTo(ios).zip(canonicalLocalesFor(ios)) { reaches, tags -> reaches && tags.isNotEmpty() }
+        return declared(appNameFlowsTo(ios), effectiveAppNameFor(ios))
+            .zip(version) { a, b -> a || b }
+            .zip(locales) { a, b -> a || b }
+            .zip(this.ios.infoPlist.nonExemptEncryption.map { true }.orElse(false)) { a, b -> a || b }
+            .zip(this.ios.infoPlist.proMotion.map { true }.orElse(false)) { a, b -> a || b }
+            .zip(flowsTo(ios)) { needed, selected -> needed && selected }
     }
 
     internal val effectiveIosTargets: Provider<List<String>>
         get() = ios.xcodeTargetNames
-
-    /**
-     * Managed keys carry the value you declared.
-     *
-     * The root block is the source of truth for the keys KiteConfig owns, which
-     * is the whole point of the plugin. Every other key in the file is left
-     * alone.
-     */
-    internal val effectivePlistConflictPolicy: Provider<PlistConflictPolicy>
-        get() = objectsProvider(PlistConflictPolicy.REPLACE)
 
     internal val effectiveNonExemptEncryption: Provider<Boolean>
         get() = ios.infoPlist.nonExemptEncryption

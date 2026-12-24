@@ -60,7 +60,10 @@ class ConfigValidationTest {
         assertEquals("1001004000", validateAppleBuildNumber("1001004000"))
         assertEquals("1001004000.7", validateAppleBuildNumber("1001004000.7"))
         assertEquals("20260819.1.2", validateAppleBuildNumber("20260819.1.2"))
-        assertThrows(KiteConfigException::class.java) { validateAppleMarketingVersion("1.2") }
+        assertEquals("1.4", validateAppleMarketingVersion("1.4"))
+        assertEquals("7", validateAppleMarketingVersion("7"))
+        assertThrows(KiteConfigException::class.java) { validateAppleMarketingVersion("1.2.3.4") }
+        assertThrows(KiteConfigException::class.java) { validateAppleMarketingVersion("1.") }
         assertThrows(KiteConfigException::class.java) { validateAppleMarketingVersion("1.2.3-rc1") }
         assertThrows(KiteConfigException::class.java) { validateAppleBuildNumber("1.2.3.4") }
         assertThrows(KiteConfigException::class.java) { validateAppleBuildNumber("0") }

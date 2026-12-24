@@ -99,9 +99,6 @@ public fun canonicalizeLocales(tags: Iterable<String>): List<String> {
     return canonical.toList()
 }
 
-/** Convert a canonical/legacy value to Apple's BCP-47-style region token. */
-internal fun androidTagToAppleTag(tag: String): String = canonicalLocaleTag(tag) ?: tag
-
 /** Convert a canonical supported resource-locale tag to an Android resource qualifier. */
 @InternalKiteCoreApi
 public fun bcp47ToAndroidQualifier(tag: String): String {

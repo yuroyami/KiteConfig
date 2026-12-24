@@ -468,7 +468,7 @@ class KiteConfigPluginFunctionalTest {
         write("build.gradle.kts", build("xcodeTargets(\"Phone\")"))
         run("kiteInternalIosConfig")
         val selected = File(projectDir, "iosApp/iosApp.xcodeproj/project.pbxproj").readText()
-        assertTrue(selected.contains("PRODUCT_NAME = \"Demo\";"), selected)
+        assertTrue(selected.contains("PRODUCT_NAME = Demo;"), selected)
         assertTrue(selected.contains("PRODUCT_NAME = TV;"), selected)
         assertTrue(selected.contains("PRODUCT_BUNDLE_IDENTIFIER = com.example.app2;"), selected)
     }
@@ -2874,7 +2874,7 @@ class KiteConfigPluginFunctionalTest {
         val release = pbx.substringAfter("name = Debug;")
         assertTrue(debug.contains("PRODUCT_BUNDLE_IDENTIFIER = com.demo.app.debug;"), pbx)
         assertTrue(debug.contains("PRODUCT_NAME = \"Demo Dev\";"), pbx)
-        assertTrue(debug.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-Debug;"), pbx)
+        assertTrue(debug.contains("ASSETCATALOG_COMPILER_APPICON_NAME = \"AppIcon-Debug\";"), pbx)
         assertTrue(release.contains("PRODUCT_BUNDLE_IDENTIFIER = com.demo.app;"), pbx)
         assertTrue(release.contains("PRODUCT_NAME = \"Demo App\";"), pbx)
         assertTrue(release.contains("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;"), pbx)

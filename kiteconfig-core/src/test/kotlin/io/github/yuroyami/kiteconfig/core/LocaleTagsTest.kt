@@ -12,11 +12,11 @@ class LocaleTagsTest {
 
     @Test
     fun `maps android region and bcp47 tags to apple form`() {
-        assertEquals("pt-BR", androidTagToAppleTag("pt-rBR"))
-        assertEquals("zh-CN", androidTagToAppleTag("zh-rCN"))
-        assertEquals("sr-Latn", androidTagToAppleTag("b+sr+Latn"))
-        assertEquals("en", androidTagToAppleTag("en"))       // plain language passes through
-        assertEquals("pt-BR", androidTagToAppleTag("pt-BR")) // already-apple passes through
+        assertEquals("pt-BR", canonicalLocaleTag("pt-rBR"))
+        assertEquals("zh-CN", canonicalLocaleTag("zh-rCN"))
+        assertEquals("sr-Latn", canonicalLocaleTag("b+sr+Latn"))
+        assertEquals("en", canonicalLocaleTag("en"))       // plain language passes through
+        assertEquals("pt-BR", canonicalLocaleTag("pt-BR")) // already-apple passes through
     }
 
     @Test

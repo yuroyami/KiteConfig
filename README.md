@@ -178,7 +178,7 @@ kiteConfig {
             configurations("Debug")     // default: the configurations that count as debug
         }
         infoPlist {
-            path = file("iosApp/iosApp/Info.plist")   // default
+            path = file("iosApp/iosApp/Info.plist")   // default: INFOPLIST_FILE of the Xcode target
             proMotion = true                          // default: key left alone
             nonExemptEncryption = false               // default: key left alone
         }
@@ -307,9 +307,11 @@ notifications or app groups, add the debug package to `google-services.json`,
 or list it in your deep-link files. Automatic signing in Xcode registers the
 new App ID by itself.
 
-On iOS the debug name is written as `PRODUCT_NAME`, which also renames the
-Swift module in `Debug`. If a test target uses `@testable import`, set
-`PRODUCT_MODULE_NAME` in the app target so the module keeps one name.
+On iOS the name is written as `PRODUCT_NAME`, which also renames the app bundle
+and the Swift module. This is true for the release name and for the debug name.
+KiteConfig updates `TEST_HOST` of your unit test targets. If a test target uses
+`@testable import`, set `PRODUCT_MODULE_NAME` in the app target so the module
+keeps one name.
 
 ## Build numbers
 
@@ -551,7 +553,7 @@ silently.
 | `version("x") { android { reupload = 1 } }` | `android { version { rebuild = 1 } }` |
 | `android { pin = 123 }` | `android { version { buildNumber = "123" } }` |
 | `android { shipped = 1001003090 }` | `android { version { publishedBuildNumber = "1001003090" } }` |
-| `ios { marketingVersion = "1.4" }` | `ios { version = "1.4" }` |
+| `ios { marketingVersion = "1.4" }` | `ios { version = "1.4.0" }`, or `ios { version = "1.4"; version { buildNumber = "7" } }` |
 | `locales { pin("en") }` | `locales { tags = listOf("en") }` |
 | `locales { filterAndroidRes = true }` | `android { locales { filterResources = true } }` |
 | `logo { background = file(...) }` | `logo { background = image(file(...)) }` |

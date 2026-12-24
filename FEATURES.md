@@ -159,7 +159,7 @@ selected.
 | `android { version { buildNumber } }` | `Property<String>` | Android store build number, read as one whole number in `1..2_100_000_000`. It follows the scheme unless you assign a value. |
 | `android { version { rebuild } }` | `Property<Int>` | Feeds the scheme as `v.rebuild`. Bump it when Play has already taken the current code. |
 | `android { version { publishedBuildNumber } }` | `Property<String>` | Optional offline lower bound. The next resolved Android code must be greater while Android version propagation is active for a detected app. KiteConfig does not contact a store. |
-| `ios { version }` | `Property<String>` | Apple `MARKETING_VERSION`. It must contain three non-negative integer components. |
+| `ios { version }` | `Property<String>` | Apple `MARKETING_VERSION`. It must contain one to three non-negative integer components. The scheme needs three, so a shorter version also needs `buildNumber`. |
 | `ios { version { buildNumber } }` | `Property<String>` | Apple `CURRENT_PROJECT_VERSION`. It follows the scheme unless you assign a value. An assigned value accepts one to three numeric components. The positive first part may use at most four digits, and each optional later part may use at most two. |
 | `ios { version { rebuild } }` | `Property<Int>` | Feeds the scheme as `v.rebuild` for Apple. Bump it when TestFlight has already taken the current build number. |
 | `appId` | `Property<String>` | Reverse-DNS base for every platform identifier. |
@@ -270,10 +270,11 @@ iOS:
   configuration keeps the release values. No new scheme or target is needed.
 - A named configuration that the target does not have fails the plan before
   anything is written.
-- The debug name is written as `PRODUCT_NAME`, which also names the app's
-  Swift module in those configurations. A test target that uses
-  `@testable import` then needs `PRODUCT_MODULE_NAME` set in the app target,
-  or `ios { debug { appName { enabled = false } } }`.
+- The iOS name, release and debug, is written as `PRODUCT_NAME`, which also names
+  the app bundle and the app's Swift module. `TEST_HOST` of the unit test targets
+  follows the new name. A test target that uses `@testable import` needs
+  `PRODUCT_MODULE_NAME` set in the app target, or `appName { enabled = false }`
+  in `ios { }` or `ios { debug { } }`.
 - The debug icon is installed into `AppIcon-Debug.appiconset`, next to the
   release catalog, with the same receipts, backups and fingerprints. When the
   debug icon is turned off, the next apply removes the files the receipt owns,
@@ -320,7 +321,7 @@ Use typed Gradle path properties:
 | `modules.androidAppDirectory` | Android application directory used by the icon installer |
 | `ios.pbxproj` | Source `project.pbxproj` used by explicit Apple sync |
 | `ios.podfile` | Podfile used by explicit shared-module migration |
-| `ios.infoPlist` | Source XML Info.plist used by explicit sanitization |
+| `ios.infoPlist` | Source XML Info.plist used by explicit sanitization. Default: `INFOPLIST_FILE` of the Xcode target |
 | `ios.appDirectory` | Apple source tree used for narrowly scoped Swift import migration |
 | `ios.appIconDirectory` | AppIcon installation directory |
 
@@ -602,23 +603,54 @@ Explicit Xcode sync can update:
 - marketing version;
 - build number;
 - project-level locale regions;
-- an existing AppIcon catalog assignment.
+- the AppIcon catalog assignment.
+
+A setting that the target does not state yet is added to each of its build
+configurations. Projects from the Kotlin Multiplatform wizard keep the name, the
+bundle ID and the versions in `Config.xcconfig`. A value in the target wins over
+that file, so after the first run change these values in `kiteConfig { }`, not in
+the `.xcconfig` file. KiteConfig does not edit `.xcconfig` files. A setting that
+already holds its value stays exactly as it is written.
 
 KiteConfig follows `PBXNativeTarget` application entries through their
 configuration-list IDs to exact `XCBuildConfiguration` entries. It can select
 one or more named application targets, but it refuses to assign one bundle ID
 to multiple app targets.
 
+The bundles inside the selected application follow it: extensions, App Clips and
+watch apps. KiteConfig finds them through the target dependencies and the embed
+phases. They get the same marketing version and build number, and an id that
+starts with the old application id gets the new one in front, per build
+configuration. An id with another prefix gives a warning that names the target,
+because Xcode refuses to embed such a bundle. `TEST_HOST` and `BUNDLE_LOADER` of
+the unit test targets follow a new application name.
+
+A conditional setting such as `PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]` wins over
+the plain one in Xcode. KiteConfig leaves it alone and warns when its value differs.
+
+An iOS name must not contain `/` or start with `.`, because it is also the file name
+of the app. A dollar sign is written as `$$`, so Xcode shows the name as you wrote it.
+
 There is no global build-settings fallback. Missing targets, malformed graph
-links, missing expected settings, duplicate objects, garbage input, and parser
+links, duplicate settings, duplicate objects, garbage input, and parser
 uncertainty stop the complete plan. Text replacement handles special
 characters without regex replacement errors.
 
 ### Source Info.plist
 
-Plist sanitization runs when you set
-the facts you declared. The sanitizer supports source XML
-property lists only. It does not convert binary, OpenStep, or generated plists.
+Plist sanitization runs when a value that belongs there reaches iOS: a name, a
+version, a build number, locales, or a fact in `ios { infoPlist { } }`. The
+sanitizer supports source XML property lists only. It does not convert binary,
+OpenStep, or generated plists.
+
+KiteConfig edits the plist that `INFOPLIST_FILE` of the application target names.
+`ios { infoPlist { path } }` chooses another one, and a warning tells you when
+Xcode does not read it. When the project does not say, the path is
+`iosApp/iosApp/Info.plist`.
+
+A project without a source plist keeps working for the name and the versions.
+`splash { enabled }`, `infoPlist { proMotion }` and
+`infoPlist { nonExemptEncryption }` need one, so the task fails without it.
 
 It:
 
@@ -627,7 +659,8 @@ It:
 - rejects unsafe declarations;
 - rejects duplicate or malformed root dictionary entries;
 - rejects input larger than 4 MiB when measured as UTF-8;
-- requires a lossless baseline round trip;
+- changes only the keys that KiteConfig manages. Comments, line ends, entities and every
+  other spelling in the file stay as they are;
 - can add KiteConfig build-setting references;
 - can manage `ITSAppUsesNonExemptEncryption` through
   `ios { infoPlist { nonExemptEncryption } }`;
@@ -649,9 +682,12 @@ The migration:
 
 - updates at most one exact local-pod declaration;
 - updates only plain, exact Swift module imports;
-- masks comments, strings, raw strings, and extended regex literals before
+- prints a warning with the file and line of every pod and Swift line that still
+  names the old module;
+- masks comments, strings, raw strings, and regex literals before
   matching imports;
-- stops before any write when it finds an unterminated lexical region;
+- stops before any write when it finds an unterminated lexical region in a file that
+  names the old module, and says which file and line;
 - skips dependency, vendor, build, checkout, user-data, and symlink trees.
 
 It does not rename a directory, update `settings.gradle`, run CocoaPods, or
@@ -821,7 +857,10 @@ corners gets smaller until all of it is inside. Art that already fits keeps its 
 
 Android and desktop splashes are generated into `build/`. The iOS delivery
 writes `UILaunchScreen` and asset-catalog entries into your Xcode project, so it
-is applied with the rest of the iOS plan. Diagnostics are `KTCNFG090` to `KTCNFG095`.
+is applied with the rest of the iOS plan. When you turn the splash off, the next
+apply removes the assets and the `UILaunchScreen` entries that name them. An empty
+`UILaunchScreen` stays, because iOS needs it to run the app in full screen.
+Diagnostics are `KTCNFG090` to `KTCNFG095`.
 
 ## Diagnostics
 
@@ -860,9 +899,8 @@ Stable diagnostic families are:
 | `KTCNFG960` to `KTCNFG975` | Splash, version-guard, auto-rewrite, model validation, and debug-build provider resolution |
 | `KTCNFG999` | Unexpected diagnostic-engine failure |
 
-`KTCNFG011` reports a managed plist key that does not yet carry the declared value. It is a
-warning that describes intentionally preserved drift. `REPLACE` remains an
-error until the explicit migration applies the replacement.
+`KTCNFG011` reports a managed plist key that does not yet carry the declared value. It is an
+error until `kiteApplyIos` writes the value.
 
 `KTCNFG021` checks the values in the Xcode project. `PRODUCT_NAME = Jetzy;` and
 `PRODUCT_NAME = "Jetzy";` hold the same value, so a project that differs only in
@@ -895,7 +933,7 @@ Every migration or installer follows these rules:
 - Source snapshots are checked again immediately before commit.
 - A later commit failure rolls back files already changed by that transaction.
 - Swift discovery is limited to depth 32 and 10,000 entries.
-- Each text file is limited to 64 MiB.
+- Each text file is limited to 64 MiB, and `project.pbxproj` to 16 MiB.
 - The combined Apple snapshot and rendered-output budget is 256 MiB.
 - Generated and installed assets use owner IDs, normalized relative paths,
   checksums, lock files, and atomic ownership manifests.

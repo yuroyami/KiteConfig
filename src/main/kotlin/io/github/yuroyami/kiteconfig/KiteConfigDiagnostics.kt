@@ -2,18 +2,16 @@ package io.github.yuroyami.kiteconfig
 
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.PbxConfigurationOverride
-import io.github.yuroyami.kiteconfig.core.PlistArrayEntry
-import io.github.yuroyami.kiteconfig.core.PlistBoolEntry
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
-import io.github.yuroyami.kiteconfig.core.PlistStringEntry
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.deriveLinuxPackageName
 import io.github.yuroyami.kiteconfig.core.deriveUpgradeUuid
 import io.github.yuroyami.kiteconfig.core.diagnosticSafeText
+import io.github.yuroyami.kiteconfig.core.hardenedXmlBuilder
 import io.github.yuroyami.kiteconfig.core.iosAppIconCatalogName
+import io.github.yuroyami.kiteconfig.core.mergeIosSplashLaunchScreen
 import io.github.yuroyami.kiteconfig.core.parkedRewriteOriginal
+import io.github.yuroyami.kiteconfig.core.readUtf8SnapshotStrict
 import io.github.yuroyami.kiteconfig.core.rewritePbxproj
-import io.github.yuroyami.kiteconfig.core.sanitizeInfoPlist
 import io.github.yuroyami.kiteconfig.core.validateAppleBundleId
 import io.github.yuroyami.kiteconfig.core.validateDesktopPackageVersion
 import io.github.yuroyami.kiteconfig.core.validateUniversalAppIconDeploymentTarget
@@ -21,12 +19,9 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.Locale
-import javax.xml.XMLConstants
-import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
-import org.xml.sax.SAXParseException
-import org.xml.sax.helpers.DefaultHandler
 import java.io.StringReader
 import java.net.URI
 
@@ -81,7 +76,6 @@ internal data class KiteConfigDiagnosticContext(
     val iosBuildNumber: String? = null,
     val usesNonExemptEncryption: Boolean? = null,
     val proMotion120Hz: Boolean? = null,
-    val plistConflictPolicy: PlistConflictPolicy = PlistConflictPolicy.FAIL,
     val iosTargetNames: List<String> = emptyList(),
     val androidApplicationProjects: List<String> = emptyList(),
     val detectedAndroidApplicationProjects: List<String> = emptyList(),
@@ -187,12 +181,51 @@ internal object KiteConfigDiagnosticEngine {
         }
     }
 
+    /** Reports a launch screen that the app cannot show, because no plist refers to it. */
+    private fun MutableList<KiteConfigDiagnostic>.diagnoseIosSplashPlist(context: KiteConfigDiagnosticContext): Boolean {
+        val plist = context.sourceInfoPlist() ?: return false
+        if (!plist.exists()) {
+            // Without an Xcode project there is no iOS app that could show a splash.
+            if (context.pbxprojFile?.isFile != true) return false
+            add(
+                diagnostic(
+                    "KTCNFG090",
+                    KiteConfigDiagnosticSeverity.ERROR,
+                    "Splash screen",
+                    missingInfoPlistMessage(plist, listOf("splash { enabled }")),
+                    "Add the plist, or turn the splash off for iOS with ios { splash { enabled = false } }.",
+                    location = plist.path,
+                ),
+            )
+            return true
+        }
+        val merged = runCatching { mergeIosSplashLaunchScreen(readUtf8SnapshotStrict(plist).text) }.getOrNull()
+        if (merged?.text == null) return false
+        add(
+            diagnostic(
+                "KTCNFG090",
+                KiteConfigDiagnosticSeverity.ERROR,
+                "Splash screen",
+                "The iOS splash is on, but UILaunchScreen in Info.plist does not refer to it yet.",
+                "Run kiteApplyIos.",
+                location = plist.path,
+            ),
+        )
+        return true
+    }
+
+    /** The plist that Xcode reads, found the same way as in the apply tasks. */
+    private fun KiteConfigDiagnosticContext.sourceInfoPlist(): File? = infoPlistFile?.let {
+        chooseIosInfoPlist(it, infoPlistExplicit, pbxprojFile, iosTargetNames).file
+    }
+
     /** KTCNFG090-092: splash delivery status and its two Android prerequisites. */
     private fun MutableList<KiteConfigDiagnostic>.diagnoseSplash(context: KiteConfigDiagnosticContext) {
         when {
             !context.splashAndroid && !context.splashDesktop && !context.splashIosArmed -> add(
                 diagnostic("KTCNFG090", KiteConfigDiagnosticSeverity.SKIPPED, "Splash screen", "splash { } is not configured."),
             )
+            context.splashIos && diagnoseIosSplashPlist(context) -> Unit
             else -> add(
                 diagnostic(
                     "KTCNFG090",
@@ -1058,8 +1091,7 @@ internal object KiteConfigDiagnosticEngine {
             add(diagnostic("KTCNFG010", KiteConfigDiagnosticSeverity.SKIPPED, "iOS Info.plist", "Source-plist sanitization is disabled."))
             return
         }
-        val plist = context.infoPlistFile
-        if (plist == null) return
+        val plist = context.sourceInfoPlist() ?: return
         val plistExists = safeExists(context, plist, "KTCNFG010", "iOS Info.plist") ?: return
         if (!plistExists && diagnoseParkedOriginal(context, plist, "KTCNFG010", "iOS Info.plist")) return
         if (!plistExists && !context.infoPlistExplicit) {
@@ -1089,36 +1121,19 @@ internal object KiteConfigDiagnosticEngine {
             return
         }
         val text = safeRead(context, plist, "KTCNFG011", "iOS Info.plist") ?: return
-        val stringEntries = buildList {
-            if (context.propagateAppName && context.appName != null) {
-                add(PlistStringEntry("CFBundleDisplayName", "\$(PRODUCT_NAME)"))
-                add(PlistStringEntry("CFBundleName", "\$(PRODUCT_NAME)"))
-            }
-            if (context.propagateVersion && context.iosMarketingVersion != null) {
-                add(PlistStringEntry("CFBundleShortVersionString", "\$(MARKETING_VERSION)"))
-            }
-            if (context.propagateVersion && context.iosBuildNumber != null) {
-                add(PlistStringEntry("CFBundleVersion", "\$(CURRENT_PROJECT_VERSION)"))
-            }
-        }
-        val boolEntries = buildList {
-            context.usesNonExemptEncryption?.let {
-                add(PlistBoolEntry("ITSAppUsesNonExemptEncryption", it))
-            }
-            context.proMotion120Hz?.let {
-                add(PlistBoolEntry("CADisableMinimumFrameDurationOnPhone", it))
-            }
-        }
-        val arrayEntries = buildList {
-            if (context.propagateLocaleList && context.locales.isNotEmpty()) {
-                add(PlistArrayEntry("CFBundleLocalizations", context.locales))
-            }
-        }
-        if (stringEntries.isEmpty() && boolEntries.isEmpty() && arrayEntries.isEmpty()) {
+        val facts = IosPlistFacts(
+            appName = context.propagateAppName && context.appName != null,
+            marketingVersion = context.propagateVersion && context.iosMarketingVersion != null,
+            buildNumber = context.propagateVersion && context.iosBuildNumber != null,
+            locales = if (context.propagateLocaleList) context.locales else emptyList(),
+            usesNonExemptEncryption = context.usesNonExemptEncryption,
+            proMotion120Hz = context.proMotion120Hz,
+        )
+        if (facts.isEmpty) {
             add(diagnostic("KTCNFG011", KiteConfigDiagnosticSeverity.SKIPPED, "iOS Info.plist", "No source-plist key is configured for verification."))
             return
         }
-        val result = sanitizeInfoPlist(text, stringEntries, boolEntries, arrayEntries, context.plistConflictPolicy)
+        val result = facts.applyTo(text)
         when {
             result.errors.isNotEmpty() -> add(
                 diagnostic(
@@ -1126,7 +1141,7 @@ internal object KiteConfigDiagnosticEngine {
                     KiteConfigDiagnosticSeverity.ERROR,
                     "iOS Info.plist",
                     result.errors.joinToString("; "),
-                    "Correct the plist structure/value; for a valid existing-value conflict, explicitly select KEEP or REPLACE.",
+                    "Correct the plist structure.",
                     location = plist.path,
                 ),
             )
@@ -1137,7 +1152,7 @@ internal object KiteConfigDiagnosticEngine {
                         add("insert ${result.inserted.joinToString()}")
                     }
                     if (result.overwritten.isNotEmpty()) {
-                        add("overwrite ${result.overwritten.joinToString()} under conflictPolicy=REPLACE")
+                        add("overwrite ${result.overwritten.joinToString()}")
                     }
                     addAll(result.warnings)
                 }
@@ -1152,17 +1167,6 @@ internal object KiteConfigDiagnosticEngine {
                     ),
                 )
             }
-
-            result.warnings.isNotEmpty() -> add(
-                diagnostic(
-                    "KTCNFG011",
-                    KiteConfigDiagnosticSeverity.WARNING,
-                    "iOS Info.plist",
-                    result.warnings.joinToString("; "),
-                    "The configured KEEP policy intentionally preserves this drift; align the value or select REPLACE to resolve it.",
-                    location = plist.path,
-                ),
-            )
 
             else -> add(
                 diagnostic(
@@ -1295,20 +1299,12 @@ internal object KiteConfigDiagnosticEngine {
                                 "Selected application target(s) are structurally valid and aligned: " +
                                     result.selectedTargets.joinToString() + "."
                             }
-                            val reformatted = result.reformattedSettings.sorted()
-                            val formattingNote = when (reformatted.size) {
-                                0 -> ""
-                                1 -> " ${reformatted.single()} already has the right value. " +
-                                    "kiteApplyIos would only change how it is written."
-                                else -> " ${reformatted.joinToString()} already have the right values. " +
-                                    "kiteApplyIos would only change how they are written."
-                            }
                             add(
                                 diagnostic(
                                     "KTCNFG021",
                                     KiteConfigDiagnosticSeverity.PASS,
                                     "iOS pbxproj target scope and values",
-                                    aligned + formattingNote,
+                                    aligned,
                                 ),
                             )
                         }
@@ -1911,27 +1907,9 @@ private fun androidApplicationAttributes(text: String): AndroidApplicationAttrib
     )
 }
 
-private fun parseXmlSecurely(text: String, label: String) = DocumentBuilderFactory.newInstance().apply {
+private fun parseXmlSecurely(text: String, label: String): Document {
     require(!text.contains("<!DOCTYPE")) { "$label must not contain a DOCTYPE declaration" }
-    isNamespaceAware = true
-    isValidating = false
-    isXIncludeAware = false
-    isExpandEntityReferences = false
-    setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-    setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-    setFeature("http://xml.org/sax/features/external-general-entities", false)
-    setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-    setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-    setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
-}.newDocumentBuilder().apply {
-    setEntityResolver { _, _ -> InputSource(StringReader("")) }
-    setErrorHandler(object : DefaultHandler() {
-        override fun warning(exception: SAXParseException) = throw exception
-        override fun error(exception: SAXParseException) = throw exception
-        override fun fatalError(exception: SAXParseException) = throw exception
-    })
-}.parse(InputSource(StringReader(text))).also {
-    require(it.documentElement != null) { "$label has no document element" }
+    return hardenedXmlBuilder(namespaceAware = true).parse(InputSource(StringReader(text)))
 }
 
 /** Deepest actionable cause, bounded and escaped for reports or console output. */

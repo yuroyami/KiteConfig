@@ -30,7 +30,8 @@ public abstract class KiteInfoPlistScope {
     /**
      * The source XML `Info.plist` KiteConfig maintains.
      *
-     * Default: `iosApp/iosApp/Info.plist`. Set it only when your tree differs.
+     * Default: the file that `INFOPLIST_FILE` of the Xcode target names, else
+     * `iosApp/iosApp/Info.plist`.
      */
     public abstract val path: RegularFileProperty
 

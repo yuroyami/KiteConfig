@@ -3,7 +3,6 @@ package io.github.yuroyami.kiteconfig
 import io.github.yuroyami.kiteconfig.core.KiteConfigException
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.PbxConfigurationOverride
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.deriveUpgradeUuid
 import io.github.yuroyami.kiteconfig.core.rewritePbxproj
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -278,12 +277,11 @@ class KiteConfigDiagnosticsTest {
         ).single { it.id == "KTCNFG011" }
 
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity)
-        assertTrue(finding.detail.contains("ITSAppUsesNonExemptEncryption"), finding.detail)
-        assertTrue(finding.detail.contains("<false/>"), finding.detail)
+        assertTrue(finding.detail.contains("overwrite ITSAppUsesNonExemptEncryption"), finding.detail)
     }
 
     @Test
-    fun `plist diagnostic reports KEEP conflicts as intentionally preserved warnings`() {
+    fun `plist diagnostic reports a value that apply would replace`() {
         val plist = tempDir.resolve("Info.plist").apply {
             writeText(
                 plist(
@@ -300,38 +298,11 @@ class KiteConfigDiagnosticsTest {
                 syncIos = true,
                 sanitizeIosProject = true,
                 infoPlistFile = plist,
-                plistConflictPolicy = PlistConflictPolicy.KEEP,
-            ),
-        ).single { it.id == "KTCNFG011" }
-
-        assertEquals(KiteConfigDiagnosticSeverity.WARNING, finding.severity)
-        assertTrue(finding.detail.contains("preserved by conflictPolicy=KEEP"), finding.detail)
-    }
-
-    @Test
-    fun `plist diagnostic reports pending REPLACE conflicts as actionable drift`() {
-        val plist = tempDir.resolve("Info.plist").apply {
-            writeText(
-                plist(
-                    "\t<key>CFBundleDisplayName</key>\n\t<string>Legacy name</string>\n" +
-                        "\t<key>CFBundleName</key>\n\t<string>Legacy name</string>",
-                ),
-            )
-        }
-
-        val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext(
-                propagateAppName = true,
-                appName = "Demo",
-                syncIos = true,
-                sanitizeIosProject = true,
-                infoPlistFile = plist,
-                plistConflictPolicy = PlistConflictPolicy.REPLACE,
             ),
         ).single { it.id == "KTCNFG011" }
 
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity)
-        assertTrue(finding.detail.contains("conflictPolicy=REPLACE"), finding.detail)
+        assertTrue(finding.detail.contains("overwrite CFBundleDisplayName"), finding.detail)
         assertTrue(finding.detail.contains("CFBundleDisplayName"), finding.detail)
     }
 
@@ -367,15 +338,14 @@ class KiteConfigDiagnosticsTest {
         assertEquals(KiteConfigDiagnosticSeverity.PASS, aligned.severity)
     }
 
-    /** Xcode leaves a safe name like Jetzy unquoted and KiteConfig quotes it. Both spell the same value. */
+    /** Quotes alone make no difference. Both spellings stand for the same value. */
     @Test
     fun `pbx diagnostic passes a project that differs only in quotes`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(alignedAppContext()).single { it.id == "KTCNFG021" }
 
         assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity, finding.toString())
-        // The note names the one setting kiteApplyIos would still rewrite, and no other.
-        assertTrue(finding.detail.contains("PRODUCT_NAME"), finding.detail)
-        listOf("MARKETING_VERSION", "CURRENT_PROJECT_VERSION", "PRODUCT_BUNDLE_IDENTIFIER").forEach {
+        // Nothing is left for kiteApplyIos to write, so no setting is named.
+        listOf("MARKETING_VERSION", "CURRENT_PROJECT_VERSION", "PRODUCT_BUNDLE_IDENTIFIER", "PRODUCT_NAME").forEach {
             assertFalse(finding.detail.contains(it), finding.detail)
         }
     }
@@ -394,13 +364,13 @@ class KiteConfigDiagnosticsTest {
 
     @Test
     fun `pbx diagnostic passes knownRegions that differ only in order`() {
-        // The fixture lists en before Base, as Xcode does. KiteConfig writes Base first.
+        // The fixture lists en before Base, as Xcode does.
         val finding = KiteConfigDiagnosticEngine.evaluate(
             alignedAppContext().copy(propagateLocaleList = true, locales = listOf("en")),
         ).single { it.id == "KTCNFG021" }
 
         assertEquals(KiteConfigDiagnosticSeverity.PASS, finding.severity, finding.toString())
-        assertTrue(finding.detail.contains("knownRegions"), finding.detail)
+        assertFalse(finding.detail.contains("knownRegions"), finding.detail)
     }
 
     @Test
@@ -914,7 +884,6 @@ class KiteConfigDiagnosticsTest {
         sanitizeIosProject: Boolean = false,
         infoPlistFile: File? = null,
         usesNonExemptEncryption: Boolean? = null,
-        plistConflictPolicy: PlistConflictPolicy = PlistConflictPolicy.FAIL,
         pbxprojFile: File? = null,
         propagateLogo: Boolean = false,
         appiconsetDir: File? = null,
@@ -930,7 +899,6 @@ class KiteConfigDiagnosticsTest {
         sanitizeIosProject = sanitizeIosProject,
         infoPlistFile = infoPlistFile,
         usesNonExemptEncryption = usesNonExemptEncryption,
-        plistConflictPolicy = plistConflictPolicy,
         pbxprojFile = pbxprojFile,
         propagateLogo = propagateLogo,
         appiconsetDir = appiconsetDir,
