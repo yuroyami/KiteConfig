@@ -7,6 +7,12 @@ import org.junit.jupiter.api.Test
 
 class SharedModuleRewriteTest {
 
+    private fun rewritePodfileContent(text: String, oldName: String, newName: String) =
+        planPodfileRewrite(text, oldName, newName).text
+
+    private fun matchingPodDeclarationCount(text: String, name: String) =
+        planPodfileRewrite(text, name, name).matchingCount
+
     @Test
     fun `rewrites an exact whole-module import`() {
         assertEquals("import composeApp\n", rewriteSwiftImport("import shared\n", "shared", "composeApp"))

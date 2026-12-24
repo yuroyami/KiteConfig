@@ -6,6 +6,9 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 
 class PlistSanitizeTest {
 
@@ -35,44 +38,48 @@ class PlistSanitizeTest {
     }
 
     @Test
-    fun `does not insert a duplicate when the key already exists with a dict value`() {
+    fun `a value of another type is replaced and not duplicated`() {
         val body = "\t<key>CFBundleName</key>\n\t<dict>\n\t\t<key>inner</key><string>y</string>\n\t</dict>"
         val r = sanitizeInfoPlist(plist(body), listOf(nameEntry), emptyList())
-        assertTrue("CFBundleName" !in r.inserted)
-        assertTrue(r.errors.isNotEmpty())
+        assertEquals(listOf("CFBundleName"), r.overwritten)
+        assertEquals(plist("\t<key>CFBundleName</key>\n\t<string>\$(PRODUCT_NAME)</string>"), r.text)
     }
 
     @Test
-    fun `default conflict policy fails without overwriting a hardcoded string value`() {
-        val r = sanitizeInfoPlist(
-            plist("\t<key>CFBundleName</key>\n\t<string>Hardcoded</string>"),
-            listOf(nameEntry), emptyList(),
-        )
-        assertNull(r.text)
-        assertTrue(r.errors.any { it.contains("CFBundleName") })
-    }
-
-    @Test
-    fun `conflict diagnostics bound and escape source-controlled values`() {
-        val hostileValue = "line\n\t" + "x".repeat(10_000)
-        val r = sanitizeInfoPlist(
-            plist("\t<key>CFBundleName</key>\n\t<string>$hostileValue</string>"),
-            listOf(nameEntry),
-            emptyList(),
-        )
+    fun `diagnostics bound and escape source-controlled keys`() {
+        val hostileKey = "line\n\t" + "x".repeat(10_000)
+        val r = sanitizeInfoPlist(plist("\t<key>$hostileKey</key>"), listOf(nameEntry), emptyList())
 
         assertNull(r.text)
-        val message = r.errors.single { it.contains("CFBundleName") }
+        val message = r.errors.single { it.contains("no following value") }
         assertTrue(message.length < 500, message.length.toString())
         assertFalse(message.contains('\n'), message)
         assertTrue(message.contains("\\n\\t"), message)
+    }
+
+    /** Equal spellings of one plist. Each came back changed from an XML writer. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("spellings")
+    fun `an edit keeps every other byte`(name: String, original: String) {
+        val r = sanitizeInfoPlist(original, listOf(nameEntry), listOf(encEntry))
+
+        assertTrue(r.errors.isEmpty(), r.errors.toString())
+        val text = checkNotNull(r.text)
+        assertEquals(listOf("CFBundleName", "ITSAppUsesNonExemptEncryption"), r.inserted + r.overwritten)
+        val nl = if ("\r\n" in original) "\r\n" else "\n"
+        val separator = if ('\n' in original) nl + "\t" else ""
+        val added = "$separator<key>CFBundleName</key>$separator<string>\$(PRODUCT_NAME)</string>" +
+            "$separator<key>ITSAppUsesNonExemptEncryption</key>$separator<false/>"
+        assertTrue(text.contains(added), text)
+        assertEquals(original, text.replace(added, ""))
+        assertNull(sanitizeInfoPlist(text, listOf(nameEntry), listOf(encEntry)).text, "a second run changed the plist")
     }
 
     @Test
     fun `overwrites a boolean flag when it differs`() {
         val r = sanitizeInfoPlist(
             plist("\t<key>ITSAppUsesNonExemptEncryption</key>\n\t<true/>"),
-            emptyList(), listOf(encEntry), conflictPolicy = PlistConflictPolicy.REPLACE,
+            emptyList(), listOf(encEntry),
         )
         assertNotNull(r.text)
         assertTrue("ITSAppUsesNonExemptEncryption" in r.overwritten)
@@ -162,7 +169,7 @@ class PlistSanitizeTest {
     fun `nested element inside a managed key aborts the plan`() {
         val original = plist("\t<key><string>CFBundleName</string></key>\n\t<string>Hardcoded</string>")
 
-        val r = sanitizeInfoPlist(original, listOf(nameEntry), emptyList(), conflictPolicy = PlistConflictPolicy.REPLACE)
+        val r = sanitizeInfoPlist(original, listOf(nameEntry), emptyList())
 
         assertNull(r.text)
         assertTrue(r.errors.any { it.contains("key") && it.contains("text only") }, r.errors.toString())
@@ -172,7 +179,7 @@ class PlistSanitizeTest {
     fun `nested element inside a managed string aborts the plan`() {
         val original = plist("\t<key>CFBundleName</key>\n\t<string><foo>\$(PRODUCT_NAME)</foo></string>")
 
-        val r = sanitizeInfoPlist(original, listOf(nameEntry), emptyList(), conflictPolicy = PlistConflictPolicy.REPLACE)
+        val r = sanitizeInfoPlist(original, listOf(nameEntry), emptyList())
 
         assertNull(r.text)
         assertTrue(r.errors.any { it.contains("nested elements") }, r.errors.toString())
@@ -182,7 +189,7 @@ class PlistSanitizeTest {
     fun `non-empty managed boolean aborts the plan`() {
         val original = plist("\t<key>ITSAppUsesNonExemptEncryption</key>\n\t<true>garbage</true>")
 
-        val r = sanitizeInfoPlist(original, emptyList(), listOf(encEntry), conflictPolicy = PlistConflictPolicy.REPLACE)
+        val r = sanitizeInfoPlist(original, emptyList(), listOf(encEntry))
 
         assertNull(r.text)
         assertTrue(r.errors.any { it.contains("non-empty") }, r.errors.toString())
@@ -197,6 +204,20 @@ class PlistSanitizeTest {
     }
 
     @Test
+    fun `the reader comes from the JDK whatever else is on the classpath`() {
+        // Another plugin can bring its own XML parser. A name that does not exist fails for certain.
+        val key = "javax.xml.parsers.DocumentBuilderFactory"
+        val before = System.setProperty(key, "example.OtherXmlParser")
+        try {
+            val r = sanitizeInfoPlist(plist("\t<key>A</key>\n\t<string>b</string>"), listOf(nameEntry), emptyList())
+            assertTrue(r.errors.isEmpty(), r.errors.toString())
+            assertEquals(listOf("CFBundleName"), r.inserted)
+        } finally {
+            if (before == null) System.clearProperty(key) else System.setProperty(key, before)
+        }
+    }
+
+    @Test
     fun `plist size budget measures UTF-8 bytes rather than characters`() {
         val oversizedUtf8 = plist("\t<!--${"é".repeat(2_100_000)}-->")
 
@@ -207,19 +228,10 @@ class PlistSanitizeTest {
     }
 
     @Test
-    fun `keep policy preserves conflict and reports it`() {
-        val original = plist("\t<key>CFBundleName</key>\n\t<string>Hardcoded</string>")
-        val r = sanitizeInfoPlist(original, listOf(nameEntry), emptyList(), conflictPolicy = PlistConflictPolicy.KEEP)
-        assertNull(r.text)
-        assertTrue(r.errors.isEmpty())
-        assertTrue(r.warnings.any { it.contains("KEEP") })
-    }
-
-    @Test
-    fun `replace policy converges a string conflict`() {
+    fun `a hardcoded string value is replaced`() {
         val r = sanitizeInfoPlist(
             plist("\t<key>CFBundleName</key>\n\t<string>Hardcoded</string>"),
-            listOf(nameEntry), emptyList(), conflictPolicy = PlistConflictPolicy.REPLACE,
+            listOf(nameEntry), emptyList(),
         )
         assertNotNull(r.text)
         assertTrue("CFBundleName" in r.overwritten)
@@ -232,7 +244,7 @@ class PlistSanitizeTest {
      * because those resources are not `.lproj` directories.
      */
     @Test
-    fun `a locale array is inserted, matched, and conflict-checked`() {
+    fun `a locale array is inserted, matched, and replaced`() {
         val tags = listOf("en", "fr", "pt-BR")
 
         val inserted = sanitizeInfoPlist(
@@ -253,24 +265,48 @@ class PlistSanitizeTest {
         )
         assertEquals(null, idle.text)
 
-        // A different list is a conflict, and FAIL leaves the file alone.
-        val conflict = sanitizeInfoPlist(
-            inserted.text!!,
-            emptyList(),
-            emptyList(),
-            listOf(PlistArrayEntry("CFBundleLocalizations", listOf("de"))),
-        )
-        assertEquals(null, conflict.text)
-        assertTrue(conflict.errors.single().contains("CFBundleLocalizations"), conflict.errors.toString())
-
         val replaced = sanitizeInfoPlist(
             inserted.text!!,
             emptyList(),
             emptyList(),
             listOf(PlistArrayEntry("CFBundleLocalizations", listOf("de"))),
-            conflictPolicy = PlistConflictPolicy.REPLACE,
         )
         assertTrue(replaced.text!!.contains("<string>de</string>"), replaced.text)
         assertTrue(!replaced.text!!.contains("pt-BR"), replaced.text)
+    }
+
+    private companion object {
+        private val BASE = """
+            |<?xml version="1.0" encoding="UTF-8"?>
+            |<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            |<plist version="1.0">
+            |<dict>
+            |\t<key>NSCameraUsageDescription</key>
+            |\t<string>Photos</string>
+            |</dict>
+            |</plist>
+            |
+        """.trimMargin().replace("\\t", "\t")
+
+        private fun value(xml: String) = BASE.replace("<string>Photos</string>", xml)
+
+        @JvmStatic
+        fun spellings(): List<Arguments> = listOf(
+            "normal" to BASE,
+            "empty string element" to value("<string></string>"),
+            "empty dict element" to value("<dict></dict>"),
+            "space in an empty tag" to value("<true />"),
+            "CRLF" to BASE.replace("\n", "\r\n"),
+            "emoji" to value("<string>Fotos \uD83D\uDCF7</string>"),
+            "quote entities" to value("<string>&apos;a&apos; &quot;b&quot; &#38; &#x41;</string>"),
+            "raw greater-than sign" to value("<string>a > b</string>"),
+            "CDATA" to value("<string><![CDATA[<key>CFBundleName</key>]]></string>"),
+            "comment that looks like a key" to value("<string>a</string>\n\t<!-- <key>CFBundleName</key> </dict> -->"),
+            "comment before the root" to BASE.replace("<plist version", "<!-- made by hand -->\n<plist version"),
+            "greater-than sign in an attribute" to BASE.replace("version=\"1.0\">\n<dict", "version=\"1.0\" note='>'>\n<dict"),
+            "extra newline at the end" to BASE + "\n",
+            "no newline at the end" to BASE.trimEnd(),
+            "one line" to BASE.replace(Regex("[\n\t]"), ""),
+        ).map { (name, text) -> Arguments.of(name, text) }
     }
 }

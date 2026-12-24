@@ -42,17 +42,6 @@ public fun planPodfileRewrite(text: String, oldName: String, newName: String): P
     return PodfileRewriteResult(matching.size, updated)
 }
 
-internal fun matchingPodDeclarationCount(text: String, name: String): Int =
-    planPodfileRewrite(text, name, name).matchingCount
-
-/**
- * Rewrite only executable, line-anchored local-pod declarations whose pod name
- * and path tail both equal [oldName]. Quotes, whitespace, path syntax, nested path,
- * comments, and line endings are preserved byte-for-byte around the two names.
- */
-internal fun rewritePodfileContent(text: String, oldName: String, newName: String): String =
-    planPodfileRewrite(text, oldName, newName).text
-
 private data class RubyHeredoc(val delimiter: String, val allowsIndent: Boolean)
 
 private data class RubyLiteral(

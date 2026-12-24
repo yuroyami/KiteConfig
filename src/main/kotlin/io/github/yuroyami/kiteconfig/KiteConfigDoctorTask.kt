@@ -1,6 +1,5 @@
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.diagnosticSafeText
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
@@ -26,7 +25,6 @@ internal abstract class KiteConfigDiagnosticTaskBase : DefaultTask() {
         group = "kiteconfig"
         outputs.upToDateWhen { false }
         iosTargetNames.convention(emptyList())
-        plistConflictPolicy.convention(PlistConflictPolicy.FAIL)
         infoPlistExplicit.convention(true)
         pbxprojExplicit.convention(true)
         androidEmitMonochrome.convention(false)
@@ -69,7 +67,6 @@ internal abstract class KiteConfigDiagnosticTaskBase : DefaultTask() {
     @get:Internal abstract val iosBuildNumber: Property<String>
     @get:Internal abstract val usesNonExemptEncryption: Property<Boolean>
     @get:Internal abstract val proMotion120Hz: Property<Boolean>
-    @get:Internal abstract val plistConflictPolicy: Property<PlistConflictPolicy>
     @get:Internal abstract val iosTargetNames: ListProperty<String>
     @get:Internal abstract val androidApplicationProjects: ListProperty<String>
     @get:Internal abstract val detectedAndroidApplicationProjects: ListProperty<String>
@@ -168,9 +165,6 @@ internal abstract class KiteConfigDiagnosticTaskBase : DefaultTask() {
             },
             usesNonExemptEncryption = resolve<Boolean?>("KTCNFG923", "usesNonExemptEncryption", null) { usesNonExemptEncryption.orNull },
             proMotion120Hz = resolve<Boolean?>("KTCNFG924", "proMotion120Hz", null) { proMotion120Hz.orNull },
-            plistConflictPolicy = resolve("KTCNFG925", "plistConflictPolicy", PlistConflictPolicy.FAIL) {
-                plistConflictPolicy.getOrElse(PlistConflictPolicy.FAIL)
-            },
             iosTargetNames = resolve("KTCNFG909", "iosTargetNames", emptyList()) { iosTargetNames.getOrElse(emptyList()) },
             androidApplicationProjects = resolve("KTCNFG932", "modules { androidApps }", emptyList()) {
                 androidApplicationProjects.getOrElse(emptyList())

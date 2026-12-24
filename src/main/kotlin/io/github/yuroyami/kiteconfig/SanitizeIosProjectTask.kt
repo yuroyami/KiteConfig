@@ -1,14 +1,9 @@
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.PlistArrayEntry
-import io.github.yuroyami.kiteconfig.core.PlistBoolEntry
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
-import io.github.yuroyami.kiteconfig.core.PlistStringEntry
 import io.github.yuroyami.kiteconfig.core.applyTextRewritePlan
 import io.github.yuroyami.kiteconfig.core.planTextChange
 import io.github.yuroyami.kiteconfig.core.readUtf8SnapshotStrict
 import io.github.yuroyami.kiteconfig.core.requireContainedPath
-import io.github.yuroyami.kiteconfig.core.sanitizeInfoPlist
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
@@ -35,9 +30,7 @@ import org.gradle.work.DisableCachingByDefault
  * App-name propagation enables the first two entries. Marketing-version and
  * build-number propagation independently enable the remaining entries. When no
  * string entry or optional Boolean flag is enabled, the task is a no-op.
- * Existing conflicts follow [conflictPolicy], which defaults to fail-closed, so
- * one conflict aborts the entire plan and leaves the plist byte-for-byte
- * untouched.
+ * An existing key gets the value of the build script. Other keys stay as they are.
  *
  * It also propagates the Boolean feature flags from `kiteConfig { ios { } }`:
  *
@@ -46,8 +39,8 @@ import org.gradle.work.DisableCachingByDefault
  * CADisableMinimumFrameDurationOnPhone ← ios.proMotion120Hz
  * ```
  *
- * The plist is parsed with mandatory XML hardening ([sanitizeInfoPlist]). Binary,
- * malformed, duplicate-key, unsafe-entity, and non-lossless inputs fail without
+ * The keys come from [IosPlistFacts], like those of [SyncIosConfigTask]. The XML reader
+ * is hardened: binary, malformed, duplicate-key and unsafe-entity inputs fail without
  * writing. Generated plists are unsupported by this source-file migration task.
  *
  * ## Safety rails on every source-writing task
@@ -70,13 +63,17 @@ internal abstract class SanitizeIosProjectTask : DefaultTask() {
     init {
         group = "kiteconfig"
         description = "Explicitly plan/apply KiteConfig keys and ios{} flags to a source XML Info.plist."
-        conflictPolicy.convention(PlistConflictPolicy.FAIL)
         projectRootDir.convention(project.layout.projectDirectory)
         infoPlistExplicit.convention(false)
+        targetNames.convention(emptyList())
     }
 
     @get:Internal abstract val projectRootDir: DirectoryProperty
     @get:Internal abstract val infoPlistFile: RegularFileProperty
+
+    /** Names the plist that Xcode reads when the build script chooses none. */
+    @get:Internal abstract val pbxprojFile: RegularFileProperty
+    @get:Input abstract val targetNames: ListProperty<String>
 
     /** True when the build script chose the plist path. A missing default path is not an error. */
     @get:Input abstract val infoPlistExplicit: Property<Boolean>
@@ -94,14 +91,23 @@ internal abstract class SanitizeIosProjectTask : DefaultTask() {
     @get:Input @get:Optional abstract val usesNonExemptEncryption: Property<Boolean>
     @get:Input @get:Optional abstract val proMotion120Hz: Property<Boolean>
 
-    @get:Input abstract val conflictPolicy: Property<PlistConflictPolicy>
     @get:Input abstract val dryRun: Property<Boolean>
     @get:Input abstract val backup: Property<Boolean>
 
     @TaskAction
     fun sanitize() {
         val root = projectRootDir.asFile.get()
-        val configuredFile = infoPlistFile.asFile.get()
+        val facts = IosPlistFacts(
+            appName = propagateAppName.get(),
+            marketingVersion = propagateMarketingVersion.get(),
+            buildNumber = propagateBuildNumber.get(),
+            locales = if (propagateLocaleList.get()) locales.get() else emptyList(),
+            usesNonExemptEncryption = usesNonExemptEncryption.orNull,
+            proMotion120Hz = proMotion120Hz.orNull,
+        )
+        val configuredFile = chooseIosInfoPlist(
+            infoPlistFile.asFile.get(), infoPlistExplicit.get(), pbxprojFile.asFile.orNull, targetNames.get(),
+        ).file
         val file = try {
             requireContainedPath(root, configuredFile, mustExist = configuredFile.exists())
         } catch (failure: IllegalArgumentException) {
@@ -110,11 +116,14 @@ internal abstract class SanitizeIosProjectTask : DefaultTask() {
         if (!file.exists()) {
             // The same rule as SyncIosConfigTask: no source plist means a generated one,
             // which KiteConfig does not maintain. Only a path chosen by hand is an error.
-            if (infoPlistExplicit.getOrElse(false)) {
+            if (infoPlistExplicit.get()) {
                 throw GradleException(
                     "kiteConfig { ios { infoPlist { path } } } points at a file that does not exist: " +
                         "${file.path}. Fix the path, or remove it if the project generates its plist.",
                 )
+            }
+            if (facts.plistOnlySettings.isNotEmpty() && pbxprojFile.asFile.orNull?.isFile == true) {
+                throw GradleException("[kiteConfig] " + missingInfoPlistMessage(file, facts.plistOnlySettings))
             }
             logger.info(
                 "[kiteConfig] No source Info.plist at ${file.path}; the project generates one, so " +
@@ -123,36 +132,10 @@ internal abstract class SanitizeIosProjectTask : DefaultTask() {
             return
         }
 
-        val stringEntries = buildList {
-            if (propagateAppName.get()) {
-                add(PlistStringEntry("CFBundleDisplayName", "\$(PRODUCT_NAME)"))
-                add(PlistStringEntry("CFBundleName", "\$(PRODUCT_NAME)"))
-            }
-            if (propagateMarketingVersion.get()) {
-                add(PlistStringEntry("CFBundleShortVersionString", "\$(MARKETING_VERSION)"))
-            }
-            if (propagateBuildNumber.get()) {
-                add(PlistStringEntry("CFBundleVersion", "\$(CURRENT_PROJECT_VERSION)"))
-            }
-        }
-        val boolEntries = buildList {
-            if (usesNonExemptEncryption.isPresent) {
-                add(PlistBoolEntry("ITSAppUsesNonExemptEncryption", usesNonExemptEncryption.get()))
-            }
-            if (proMotion120Hz.isPresent) {
-                add(PlistBoolEntry("CADisableMinimumFrameDurationOnPhone", proMotion120Hz.get()))
-            }
-        }
-        val arrayEntries = buildList {
-            val tags = locales.get()
-            if (propagateLocaleList.get() && tags.isNotEmpty()) {
-                add(PlistArrayEntry("CFBundleLocalizations", tags))
-            }
-        }
-        if (stringEntries.isEmpty() && boolEntries.isEmpty() && arrayEntries.isEmpty()) return
+        if (facts.isEmpty) return
 
         val snapshot = readUtf8SnapshotStrict(file)
-        val result = sanitizeInfoPlist(snapshot.text, stringEntries, boolEntries, arrayEntries, conflictPolicy.get())
+        val result = facts.applyTo(snapshot.text)
         result.warnings.forEach { logger.warn("[kiteConfig] $it") }
         if (result.errors.isNotEmpty()) {
             throw GradleException("Info.plist migration refused:\n- ${result.errors.joinToString("\n- ")}")

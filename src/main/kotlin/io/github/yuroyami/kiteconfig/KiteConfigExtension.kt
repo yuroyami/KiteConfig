@@ -2,7 +2,6 @@
 
 package io.github.yuroyami.kiteconfig
 
-import io.github.yuroyami.kiteconfig.core.PlistConflictPolicy
 import io.github.yuroyami.kiteconfig.core.canonicalizeLocales
 import io.github.yuroyami.kiteconfig.core.validateAppleBundleId
 import org.gradle.api.Action
@@ -631,7 +630,6 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         action.execute(desktop)
     }
 
-    private fun <T : Any> objectsProvider(value: T): Provider<T> = providers.provider { value }
 
     /** Gradle's provider factory, injected for the constant providers above. */
     @get:javax.inject.Inject
@@ -958,25 +956,20 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         fun declared(gate: Provider<Boolean>, value: Provider<*>): Provider<Boolean> =
             gate.zip(value.map { true }.orElse(false)) { reaches, exists -> reaches && exists }
 
-        return declared(appNameFlowsTo(KitePlatform.IOS), appName)
-            .zip(declared(versionFlowsTo(KitePlatform.IOS), version)) { name, version -> name || version }
-            .zip(ios.infoPlist.nonExemptEncryption.map { true }.orElse(false)) { a, b -> a || b }
-            .zip(ios.infoPlist.proMotion.map { true }.orElse(false)) { a, b -> a || b }
-            .zip(flowsTo(KitePlatform.IOS)) { needed, selected -> needed && selected }
+        val ios = KitePlatform.IOS
+        val version = declared(versionFlowsTo(ios), effectiveIosMarketingVersion)
+            .zip(declared(versionFlowsTo(ios), this.ios.versionDetails.buildNumber)) { name, build -> name || build }
+        val locales = localesFlowsTo(ios).zip(canonicalLocalesFor(ios)) { reaches, tags -> reaches && tags.isNotEmpty() }
+        return declared(appNameFlowsTo(ios), effectiveAppNameFor(ios))
+            .zip(version) { a, b -> a || b }
+            .zip(locales) { a, b -> a || b }
+            .zip(this.ios.infoPlist.nonExemptEncryption.map { true }.orElse(false)) { a, b -> a || b }
+            .zip(this.ios.infoPlist.proMotion.map { true }.orElse(false)) { a, b -> a || b }
+            .zip(flowsTo(ios)) { needed, selected -> needed && selected }
     }
 
     internal val effectiveIosTargets: Provider<List<String>>
         get() = ios.xcodeTargetNames
-
-    /**
-     * Managed keys carry the value you declared.
-     *
-     * The root block is the source of truth for the keys KiteConfig owns, which
-     * is the whole point of the plugin. Every other key in the file is left
-     * alone.
-     */
-    internal val effectivePlistConflictPolicy: Provider<PlistConflictPolicy>
-        get() = objectsProvider(PlistConflictPolicy.REPLACE)
 
     internal val effectiveNonExemptEncryption: Provider<Boolean>
         get() = ios.infoPlist.nonExemptEncryption

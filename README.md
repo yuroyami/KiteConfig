@@ -178,7 +178,7 @@ kiteConfig {
             configurations("Debug")     // default: the configurations that count as debug
         }
         infoPlist {
-            path = file("iosApp/iosApp/Info.plist")   // default
+            path = file("iosApp/iosApp/Info.plist")   // default: INFOPLIST_FILE of the Xcode target
             proMotion = true                          // default: key left alone
             nonExemptEncryption = false               // default: key left alone
         }

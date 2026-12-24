@@ -86,7 +86,7 @@ internal object KiteOperationPlanner {
 
     /** Why [operation] is in the plan, phrased as the configuration that asked for it. */
     fun reason(operation: KiteOperation): String = when (operation) {
-        KiteOperation.IOS_PLIST -> "appName, version, or an ios { infoPlist } fact reaches iOS"
+        KiteOperation.IOS_PLIST -> "appName, version, locales, or an ios { infoPlist } fact reaches iOS"
         KiteOperation.IOS_PROJECT -> "iOS is a selected platform"
         KiteOperation.IOS_SHARED_MODULE -> "ios { renameSharedModule } was called"
         KiteOperation.IOS_APP_ICON -> "logo { foreground } reaches iOS"
@@ -123,7 +123,8 @@ internal object KiteOperationPlanner {
                 "dryRun" to ext.effectiveDryRun.get().toString(),
                 "autoApply.android" to ext.effectiveAutoApplyFor(KitePlatform.ANDROID).get().toString(),
                 "autoApply.ios" to ext.effectiveAutoApplyFor(KitePlatform.IOS).get().toString(),
-                "ios.plist.policy" to ext.effectivePlistConflictPolicy.get().name,
+                // Managed keys always get the declared value.
+                "ios.plist.policy" to "REPLACE",
                 "pbxprojScope" to if (ext.effectiveIosTargets.get().isEmpty()) {
                     "sole application target only"
                 } else {
@@ -170,8 +171,15 @@ internal object KiteOperationPlanner {
             addTextTarget(ext.effectiveIosPbxproj.get().asFile)
             add(root.layout.projectDirectory.file(".gradle/kiteconfig/rewrite.lock").asFile.path)
         }
-        if (KiteOperation.IOS_PLIST in operations) {
-            addTextTarget(ext.effectiveIosInfoPlist.get().asFile)
+        if (KiteOperation.IOS_PLIST in operations || KiteOperation.IOS_SPLASH in operations || KiteOperation.IOS_SPLASH_REMOVAL in operations) {
+            addTextTarget(
+                chooseIosInfoPlist(
+                    ext.effectiveIosInfoPlist.get().asFile,
+                    ext.effectiveIosInfoPlistExplicit.get(),
+                    ext.effectiveIosPbxproj.orNull?.asFile,
+                    ext.effectiveIosTargets.get(),
+                ).file,
+            )
         }
         if (KiteOperation.IOS_SPLASH in operations || KiteOperation.IOS_SPLASH_REMOVAL in operations) {
             val assets = ext.effectiveIosAppIconDirectory.get().asFile.parentFile

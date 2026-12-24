@@ -676,7 +676,7 @@ public fun iosDeploymentTargetFrom(text: String, targets: Set<String> = emptySet
         if (located.errors.isNotEmpty()) return null
         return located.byConfig.values
             .mapNotNull { settings -> settings.named(IPHONEOS_DEPLOYMENT_TARGET).singleOrNull() }
-            .mapNotNull { location -> deploymentTargetValue(text, location.assignmentRange) }
+            .mapNotNull { location -> deploymentTargetValue(text, location) }
             .minWithOrNull { left, right -> compareAppleVersions(left, right) }
     }
 
@@ -688,15 +688,28 @@ public fun iosDeploymentTargetFrom(text: String, targets: Set<String> = emptySet
 
 private const val IPHONEOS_DEPLOYMENT_TARGET = "IPHONEOS_DEPLOYMENT_TARGET"
 
-/** Reads the right-hand side of a `KEY = VALUE;` assignment, unquoted. */
-private fun deploymentTargetValue(text: String, range: IntRange): String? = text
-    .substring(range)
-    .substringAfter('=', missingDelimiterValue = "")
-    .trim()
-    .removeSuffix(";")
-    .trim()
-    .trim('"')
-    .takeIf { it.isNotBlank() && APPLE_VERSION.matches(it) }
+private fun deploymentTargetValue(text: String, location: PbxSettingLocation): String? =
+    location.valueIn(text)?.trim()?.takeIf { APPLE_VERSION.matches(it) }
+
+/** The value of the setting without its quotes, or null when it is a list. */
+private fun PbxSettingLocation.valueIn(text: String): String? =
+    valueRange?.let { lexPbx(text.substring(it)).tokens.singleOrNull()?.value }
+
+/**
+ * Every source Info.plist that the build configurations of the selected application target name,
+ * as `INFOPLIST_FILE` spells it. Empty when the project does not say or cannot be read.
+ */
+@InternalKiteCoreApi
+public fun iosInfoPlistSettings(text: String, targets: Set<String> = emptySet()): Set<String> {
+    val analysis = analyzePbxproj(text)
+    if (analysis.structuralErrors().isNotEmpty()) return emptySet()
+    val spans = analysis.resolveApplicationBuildConfigSpans(targets).spans
+    val located = analysis.locateBuildSettings(spans)
+    if (located.errors.isNotEmpty()) return emptySet()
+    return located.byConfig.values
+        .flatMap { settings -> settings.named("INFOPLIST_FILE") }
+        .mapNotNullTo(linkedSetOf()) { location -> location.valueIn(text)?.takeIf(String::isNotBlank) }
+}
 
 private val APPLE_VERSION = Regex("""\d{1,9}(\.\d{1,9}){0,2}""")
 

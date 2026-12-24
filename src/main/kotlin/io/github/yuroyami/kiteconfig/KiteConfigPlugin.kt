@@ -1033,6 +1033,8 @@ public class KiteConfigPlugin : Plugin<Project> {
             projectRootDir.set(root.layout.projectDirectory)
             infoPlistFile.set(ext.effectiveIosInfoPlist)
             infoPlistExplicit.set(ext.effectiveIosInfoPlistExplicit)
+            pbxprojFile.set(ext.effectiveIosPbxproj)
+            targetNames.set(ext.effectiveIosTargets)
             propagateAppName.set(ext.effectiveAppNameFor(KitePlatform.IOS).map { ext.appNameFlowsTo(KitePlatform.IOS).get() }.orElse(false))
             propagateMarketingVersion.set(
                 ext.effectiveIosMarketingVersion.map { ext.versionFlowsTo(KitePlatform.IOS).get() }.orElse(false)
@@ -1046,7 +1048,6 @@ public class KiteConfigPlugin : Plugin<Project> {
             propagateLocaleList.set(
                 ext.canonicalLocalesFor(KitePlatform.IOS).map { it.isNotEmpty() && ext.localesFlowsTo(KitePlatform.IOS).get() },
             )
-            conflictPolicy.set(ext.effectivePlistConflictPolicy)
             dryRun.set(ext.effectiveDryRun)
             backup.set(ext.effectiveBackups)
         }
@@ -1102,7 +1103,6 @@ public class KiteConfigPlugin : Plugin<Project> {
             sanitizeSourcePlist.set(ext.effectiveSanitizeIosProject)
             usesNonExemptEncryption.set(ext.effectiveNonExemptEncryption)
             proMotion120Hz.set(ext.effectiveProMotion)
-            plistConflictPolicy.set(ext.effectivePlistConflictPolicy)
             dryRun.set(ext.effectiveDryRun)
             backup.set(ext.effectiveBackups)
         }
@@ -1435,7 +1435,6 @@ public class KiteConfigPlugin : Plugin<Project> {
         )
         usesNonExemptEncryption.set(ext.effectiveNonExemptEncryption)
         proMotion120Hz.set(ext.effectiveProMotion)
-        plistConflictPolicy.set(ext.effectivePlistConflictPolicy)
         iosTargetNames.set(ext.effectiveIosTargets)
         androidApplicationProjects.set(ext.effectiveAndroidApps)
         manifestFile.set(resolvedAndroidAppDirectory.file("src/main/AndroidManifest.xml"))

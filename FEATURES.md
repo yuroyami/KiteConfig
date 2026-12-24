@@ -321,7 +321,7 @@ Use typed Gradle path properties:
 | `modules.androidAppDirectory` | Android application directory used by the icon installer |
 | `ios.pbxproj` | Source `project.pbxproj` used by explicit Apple sync |
 | `ios.podfile` | Podfile used by explicit shared-module migration |
-| `ios.infoPlist` | Source XML Info.plist used by explicit sanitization |
+| `ios.infoPlist` | Source XML Info.plist used by explicit sanitization. Default: `INFOPLIST_FILE` of the Xcode target |
 | `ios.appDirectory` | Apple source tree used for narrowly scoped Swift import migration |
 | `ios.appIconDirectory` | AppIcon installation directory |
 
@@ -636,9 +636,19 @@ characters without regex replacement errors.
 
 ### Source Info.plist
 
-Plist sanitization runs when you set
-the facts you declared. The sanitizer supports source XML
-property lists only. It does not convert binary, OpenStep, or generated plists.
+Plist sanitization runs when a value that belongs there reaches iOS: a name, a
+version, a build number, locales, or a fact in `ios { infoPlist { } }`. The
+sanitizer supports source XML property lists only. It does not convert binary,
+OpenStep, or generated plists.
+
+KiteConfig edits the plist that `INFOPLIST_FILE` of the application target names.
+`ios { infoPlist { path } }` chooses another one, and a warning tells you when
+Xcode does not read it. When the project does not say, the path is
+`iosApp/iosApp/Info.plist`.
+
+A project without a source plist keeps working for the name and the versions.
+`splash { enabled }`, `infoPlist { proMotion }` and
+`infoPlist { nonExemptEncryption }` need one, so the task fails without it.
 
 It:
 
@@ -647,7 +657,8 @@ It:
 - rejects unsafe declarations;
 - rejects duplicate or malformed root dictionary entries;
 - rejects input larger than 4 MiB when measured as UTF-8;
-- requires a lossless baseline round trip;
+- changes only the keys that KiteConfig manages. Comments, line ends, entities and every
+  other spelling in the file stay as they are;
 - can add KiteConfig build-setting references;
 - can manage `ITSAppUsesNonExemptEncryption` through
   `ios { infoPlist { nonExemptEncryption } }`;
@@ -815,7 +826,10 @@ splash {
 
 Android and desktop splashes are generated into `build/`. The iOS delivery
 writes `UILaunchScreen` and asset-catalog entries into your Xcode project, so it
-is applied with the rest of the iOS plan. Diagnostics are `KTCNFG090` to `KTCNFG095`.
+is applied with the rest of the iOS plan. When you turn the splash off, the next
+apply removes the assets and the `UILaunchScreen` entries that name them. An empty
+`UILaunchScreen` stays, because iOS needs it to run the app in full screen.
+Diagnostics are `KTCNFG090` to `KTCNFG095`.
 
 ## Diagnostics
 
@@ -854,9 +868,8 @@ Stable diagnostic families are:
 | `KTCNFG960` to `KTCNFG975` | Splash, version-guard, auto-rewrite, model validation, and debug-build provider resolution |
 | `KTCNFG999` | Unexpected diagnostic-engine failure |
 
-`KTCNFG011` reports a managed plist key that does not yet carry the declared value. It is a
-warning that describes intentionally preserved drift. `REPLACE` remains an
-error until the explicit migration applies the replacement.
+`KTCNFG011` reports a managed plist key that does not yet carry the declared value. It is an
+error until `kiteApplyIos` writes the value.
 
 `KTCNFG021` checks the values in the Xcode project. `PRODUCT_NAME = Jetzy;` and
 `PRODUCT_NAME = "Jetzy";` hold the same value, so a project that differs only in

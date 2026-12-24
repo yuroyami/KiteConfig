@@ -1,23 +1,11 @@
 package io.github.yuroyami.kiteconfig.core
 
-import org.w3c.dom.Document
-import org.w3c.dom.Element
-import org.w3c.dom.Node
-import org.xml.sax.InputSource
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.File
-import java.io.StringReader
-import java.io.StringWriter
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Locale
-import javax.xml.XMLConstants
-import javax.xml.parsers.DocumentBuilderFactory
-import javax.xml.transform.OutputKeys
-import javax.xml.transform.TransformerFactory
-import javax.xml.transform.dom.DOMSource
-import javax.xml.transform.stream.StreamResult
 
 /** Catalog entry that holds the splash plate color; also the `UIColorName` value. */
 @InternalKiteCoreApi
@@ -39,10 +27,7 @@ internal const val IOS_LAUNCH_SCREEN_IMAGE_KEY = "UIImageName"
 internal const val IOS_LAUNCH_SCREEN_SAFE_AREA_KEY = "UIImageRespectsSafeAreaInsets"
 
 private const val IOS_LAUNCH_STORYBOARD_KEY = "UILaunchStoryboardName"
-private const val MAX_SPLASH_PLIST_BYTES = 4 * 1024 * 1024
 private val SPLASH_HEX_RE = Regex("""#[0-9A-Fa-f]{6}|#[0-9A-Fa-f]{8}""")
-private val SPLASH_PLIST_VALUE_TAGS =
-    setOf("array", "data", "date", "dict", "false", "integer", "real", "string", "true")
 
 // --- Asset catalog --------------------------------------------------------
 
@@ -235,348 +220,70 @@ private fun catalogJson(arrayName: String, entries: List<List<String>>): String 
 
 // --- Info.plist UILaunchScreen --------------------------------------------
 
+private val SPLASH_ENTRIES = listOf(
+    IOS_LAUNCH_SCREEN_COLOR_KEY to PlistValue.Text(IOS_SPLASH_COLORSET),
+    IOS_LAUNCH_SCREEN_IMAGE_KEY to PlistValue.Text(IOS_SPLASH_IMAGESET),
+    IOS_LAUNCH_SCREEN_SAFE_AREA_KEY to PlistValue.Flag(true),
+)
+
 /**
  * Plan the `UILaunchScreen` dictionary that points at the splash catalog entries.
- * Missing entries are inserted; an existing entry that differs follows
- * [conflictPolicy] exactly like every other managed plist key.
+ *
+ * Missing entries are added and an entry with another value is replaced, like every other
+ * managed plist key. Other entries of the dictionary stay.
  */
 @InternalKiteCoreApi
-public fun mergeIosSplashLaunchScreen(
-    xml: String,
-    colorName: String = IOS_SPLASH_COLORSET,
-    imageName: String = IOS_SPLASH_IMAGESET,
-    conflictPolicy: PlistConflictPolicy = PlistConflictPolicy.FAIL,
-): PlistSanitizeResult {
-    if (xml.length > MAX_SPLASH_PLIST_BYTES || xml.toByteArray(Charsets.UTF_8).size > MAX_SPLASH_PLIST_BYTES) {
-        return splashPlistFailure("Info.plist exceeds the 4 MiB UTF-8 in-place migration limit")
-    }
-    if (!xml.trimStart().startsWith("<?xml") && !xml.trimStart().startsWith("<plist")) {
-        return splashPlistFailure(
-            "Info.plist is not an XML property list; binary/OpenStep plists are unsupported by this migration",
-        )
-    }
-    if (splashHasInternalSubset(xml) || Regex("<!ENTITY\\b", RegexOption.IGNORE_CASE).containsMatchIn(xml)) {
-        return splashPlistFailure("Info.plist contains an internal DTD subset/entity declaration; refusing unsafe XML")
-    }
-
-    val doc = splashParsePlist(xml).getOrElse {
-        return splashPlistFailure(it.message ?: "Info.plist XML parser setup failed")
-    }
-    val plist = doc.documentElement
-    if (plist == null || plist.tagName != "plist") return splashPlistFailure("Info.plist root element must be <plist>")
-    val plistChildren = splashChildElements(plist)
-    if (plistChildren.size != 1 || plistChildren.single().tagName != "dict") {
-        return splashPlistFailure("Info.plist must contain exactly one root <dict>")
-    }
-    val rootDict = plistChildren.single()
-    val rootScan = splashScanDict(rootDict, "root dictionary")
-    if (rootScan.errors.isNotEmpty()) {
-        return PlistSanitizeResult(null, emptyList(), emptyList(), emptyList(), rootScan.errors)
-    }
-
-    // Refuse a rewrite this serializer cannot reproduce byte-for-byte, so no
-    // unrelated formatting change hitchhikes on the splash migration.
-    val baseline = runCatching { splashNormalize(splashSerialize(doc), xml) }.getOrElse {
-        return splashPlistFailure("Info.plist could not be serialized safely (${it.message})")
-    }
-    if (baseline != xml) {
-        return splashPlistFailure(
-            "Info.plist cannot be round-tripped byte-for-byte by the XML migration; " +
-                "use generated build settings/xcconfig or normalize it explicitly first",
-        )
-    }
-
-    val stringEntries = listOf(
-        PlistStringEntry(IOS_LAUNCH_SCREEN_COLOR_KEY, colorName),
-        PlistStringEntry(IOS_LAUNCH_SCREEN_IMAGE_KEY, imageName),
-    )
-    val boolEntries = listOf(PlistBoolEntry(IOS_LAUNCH_SCREEN_SAFE_AREA_KEY, true))
-    val indent = splashDetectIndent(rootDict, "\t")
+public fun mergeIosSplashLaunchScreen(xml: String): PlistSanitizeResult {
+    val opened = PlistDocument.open(xml)
+    val document = opened.document ?: return PlistSanitizeResult(null, emptyList(), emptyList(), emptyList(), opened.errors)
     val inserted = mutableListOf<String>()
     val overwritten = mutableListOf<String>()
     val warnings = mutableListOf<String>()
-    val errors = mutableListOf<String>()
-
-    if (rootScan.entries.containsKey(IOS_LAUNCH_STORYBOARD_KEY)) {
+    if (document.root.entries.containsKey(IOS_LAUNCH_STORYBOARD_KEY)) {
         warnings += "Info.plist declares $IOS_LAUNCH_STORYBOARD_KEY, which iOS prefers over $IOS_LAUNCH_SCREEN_KEY; " +
             "remove it for the kiteConfig splash to show"
     }
 
-    fun stringElement(text: String): Element = doc.createElement("string").apply { textContent = text }
-
-    fun conflict(name: String, current: Element, expected: String, replacement: () -> Unit) {
-        val safeName = diagnosticSafeText(name, 160)
-        when (conflictPolicy) {
-            PlistConflictPolicy.FAIL -> errors +=
-                "Info.plist key '$safeName' is <${current.tagName}> " +
-                    "'${diagnosticSafeText(current.textContent, 160)}' but expected ${diagnosticSafeText(expected, 160)}"
-            PlistConflictPolicy.KEEP -> warnings +=
-                "Info.plist key '$safeName' differs from ${diagnosticSafeText(expected, 160)}; " +
-                    "preserved by conflictPolicy=KEEP"
-            PlistConflictPolicy.REPLACE -> {
-                replacement()
-                overwritten += name
-            }
+    val existing = document.root.entries[IOS_LAUNCH_SCREEN_KEY]
+    if (existing?.value?.tag == "dict") {
+        val launchScreen = PlistDocument.readDictionary(existing.value, "$IOS_LAUNCH_SCREEN_KEY dictionary")
+        if (launchScreen.errors.isNotEmpty()) {
+            return PlistSanitizeResult(null, emptyList(), emptyList(), warnings, launchScreen.errors)
         }
+        document.setEntries(launchScreen, SPLASH_ENTRIES, inserted, overwritten, "$IOS_LAUNCH_SCREEN_KEY.")
+    } else {
+        val value = listOf(IOS_LAUNCH_SCREEN_KEY to PlistValue.Dictionary(SPLASH_ENTRIES))
+        document.setEntries(document.root, value, inserted, overwritten)
     }
-
-    val existing = rootScan.entries[IOS_LAUNCH_SCREEN_KEY]
-    when {
-        existing == null -> {
-            splashAppendRootEntry(
-                rootDict,
-                IOS_LAUNCH_SCREEN_KEY,
-                splashBuildLaunchDict(doc, stringEntries, boolEntries, indent + indent, indent),
-                indent,
-            )
-            inserted += IOS_LAUNCH_SCREEN_KEY
-        }
-
-        existing.tagName != "dict" -> conflict(IOS_LAUNCH_SCREEN_KEY, existing, "<dict>") {
-            rootDict.replaceChild(
-                splashBuildLaunchDict(doc, stringEntries, boolEntries, indent + indent, indent),
-                existing,
-            )
-        }
-
-        else -> {
-            val launchScan = splashScanDict(existing, "$IOS_LAUNCH_SCREEN_KEY dictionary")
-            if (launchScan.errors.isNotEmpty()) {
-                return PlistSanitizeResult(null, emptyList(), emptyList(), warnings, launchScan.errors)
-            }
-            val childIndent = splashDetectIndent(existing, indent + indent)
-            val pending = mutableListOf<Pair<String, Element>>()
-            stringEntries.forEach { entry ->
-                val value = launchScan.entries[entry.name]
-                when {
-                    value == null -> pending += entry.name to stringElement(entry.value)
-                    value.tagName == "string" && value.textContent == entry.value -> Unit
-                    else -> conflict(
-                        "$IOS_LAUNCH_SCREEN_KEY.${entry.name}",
-                        value,
-                        "<string>${entry.value}</string>",
-                    ) {
-                        existing.replaceChild(stringElement(entry.value), value)
-                    }
-                }
-            }
-            boolEntries.forEach { entry ->
-                val desiredTag = if (entry.value) "true" else "false"
-                val value = launchScan.entries[entry.name]
-                when {
-                    value == null -> pending += entry.name to doc.createElement(desiredTag)
-                    value.tagName == desiredTag -> Unit
-                    else -> conflict("$IOS_LAUNCH_SCREEN_KEY.${entry.name}", value, "<$desiredTag/>") {
-                        existing.replaceChild(doc.createElement(desiredTag), value)
-                    }
-                }
-            }
-            if (pending.isNotEmpty() && errors.isEmpty()) {
-                val closing = splashTakeTrailingBlankText(existing) ?: "\n$indent"
-                pending.forEach { (name, value) -> splashAppendEntry(existing, name, value, childIndent) }
-                existing.appendChild(doc.createTextNode(closing))
-                inserted += pending.map { "$IOS_LAUNCH_SCREEN_KEY.${it.first}" }
-            }
-        }
-    }
-
-    if (errors.isNotEmpty()) return PlistSanitizeResult(null, emptyList(), emptyList(), warnings, errors)
-    if (inserted.isEmpty() && overwritten.isEmpty()) {
-        return PlistSanitizeResult(null, emptyList(), emptyList(), warnings)
-    }
-    val serialized = runCatching { splashNormalize(splashSerialize(doc), xml) }.getOrElse {
-        return PlistSanitizeResult(
-            null, emptyList(), emptyList(), warnings,
-            listOf("Info.plist could not be serialized safely (${it.message})"),
-        )
-    }
-    if (serialized == xml) return PlistSanitizeResult(null, emptyList(), emptyList(), warnings)
-    return PlistSanitizeResult(serialized, inserted, overwritten, warnings)
+    return plistResult(xml, document, inserted, overwritten, warnings)
 }
 
-private fun splashPlistFailure(message: String) =
-    PlistSanitizeResult(null, emptyList(), emptyList(), emptyList(), listOf(message))
+/**
+ * Plan the removal of what [mergeIosSplashLaunchScreen] wrote.
+ *
+ * An entry goes only while it still names a KiteConfig asset. The dictionary itself stays, even
+ * when it is empty: without it iOS runs the app in a small compatibility size.
+ */
+@InternalKiteCoreApi
+public fun removeIosSplashLaunchScreen(xml: String): PlistSanitizeResult {
+    if (IOS_SPLASH_COLORSET !in xml && IOS_SPLASH_IMAGESET !in xml) return NO_PLIST_CHANGE
+    val opened = PlistDocument.open(xml)
+    val document = opened.document ?: return NO_PLIST_CHANGE.copy(errors = opened.errors)
+    val existing = document.root.entries[IOS_LAUNCH_SCREEN_KEY]?.value?.takeIf { it.tag == "dict" } ?: return NO_PLIST_CHANGE
+    val launchScreen = PlistDocument.readDictionary(existing, "$IOS_LAUNCH_SCREEN_KEY dictionary")
+    if (launchScreen.errors.isNotEmpty()) return NO_PLIST_CHANGE.copy(errors = launchScreen.errors)
 
-private data class SplashDictScan(val entries: LinkedHashMap<String, Element>, val errors: List<String>)
-
-/** Pairwise key/value walk of one dictionary, refusing anything malformed. */
-private fun splashScanDict(dict: Element, path: String): SplashDictScan {
-    val elements = splashChildElements(dict)
-    val entries = LinkedHashMap<String, Element>()
-    val errors = mutableListOf<String>()
-    if (elements.size % 2 != 0) errors += "Info.plist $path has an unpaired key/value element"
-    var i = 0
-    while (i < elements.size) {
-        val key = elements[i]
-        if (key.tagName != "key") {
-            errors += "Info.plist $path expected <key> but found <${key.tagName}> at element ${i + 1}"
-            i++
-            continue
-        }
-        // Key text is data, not formatting: trimming would alias a padded key
-        // onto the managed one and rewrite the wrong entry.
-        val name = key.textContent
-        if (name.isBlank()) errors += "Info.plist $path contains a blank key"
-        val value = elements.getOrNull(i + 1)
-        if (value == null || value.tagName == "key") {
-            errors += "Info.plist key '${diagnosticSafeText(name, 160)}' has no following value element"
-            i++
-            continue
-        }
-        if (value.tagName !in SPLASH_PLIST_VALUE_TAGS) {
-            errors += "Info.plist key '${diagnosticSafeText(name, 160)}' has unsupported <${value.tagName}> value"
-        } else when (value.tagName) {
-            "string" -> if (splashChildElements(value).isNotEmpty()) {
-                errors += "Info.plist key '${diagnosticSafeText(name, 160)}' has a <string> value containing nested elements"
-            }
-            "true", "false" -> if (value.hasChildNodes()) {
-                errors += "Info.plist key '${diagnosticSafeText(name, 160)}' has a non-empty <${value.tagName}> value"
-            }
-        }
-        if (entries.put(name, value) != null) {
-            errors += "Info.plist $path contains duplicate key '${diagnosticSafeText(name, 160)}'"
-        }
-        i += 2
+    fun written(name: String) = SPLASH_ENTRIES.single { it.first == name }.let { (_, value) ->
+        launchScreen.entries[name]?.takeIf { it.value.holds(value) }
     }
-    return SplashDictScan(entries, errors.distinct())
+    val image = written(IOS_LAUNCH_SCREEN_IMAGE_KEY)
+    // The safe area entry says something about the image, so it goes with it.
+    listOfNotNull(
+        written(IOS_LAUNCH_SCREEN_COLOR_KEY),
+        image,
+        image?.let { written(IOS_LAUNCH_SCREEN_SAFE_AREA_KEY) },
+    ).forEach(document::remove)
+    return plistResult(xml, document, emptyList(), emptyList(), emptyList())
 }
 
-private fun splashBuildLaunchDict(
-    doc: Document,
-    stringEntries: List<PlistStringEntry>,
-    boolEntries: List<PlistBoolEntry>,
-    childIndent: String,
-    closeIndent: String,
-): Element {
-    val dict = doc.createElement("dict")
-    stringEntries.forEach { entry ->
-        val value = doc.createElement("string").apply { textContent = entry.value }
-        splashAppendEntry(dict, entry.name, value, childIndent)
-    }
-    boolEntries.forEach { entry ->
-        splashAppendEntry(dict, entry.name, doc.createElement(if (entry.value) "true" else "false"), childIndent)
-    }
-    dict.appendChild(doc.createTextNode("\n$closeIndent"))
-    return dict
-}
-
-private fun splashAppendEntry(dict: Element, name: String, value: Element, indent: String) {
-    val doc = dict.ownerDocument
-    dict.appendChild(doc.createTextNode("\n$indent"))
-    dict.appendChild(doc.createElement("key").apply { textContent = name })
-    dict.appendChild(doc.createTextNode("\n$indent"))
-    dict.appendChild(value)
-}
-
-private fun splashAppendRootEntry(dict: Element, name: String, value: Element, indent: String) {
-    splashTakeTrailingBlankText(dict)
-    splashAppendEntry(dict, name, value, indent)
-    dict.appendChild(dict.ownerDocument.createTextNode("\n"))
-}
-
-/** Detach and return the dictionary's trailing whitespace node, if it has one. */
-private fun splashTakeTrailingBlankText(dict: Element): String? {
-    val last = dict.lastChild ?: return null
-    if (last.nodeType != Node.TEXT_NODE || !last.textContent.isBlank()) return null
-    val text = last.textContent
-    dict.removeChild(last)
-    return text
-}
-
-private fun splashDetectIndent(dict: Element, fallback: String): String {
-    val kids = dict.childNodes
-    for (i in 0 until kids.length) {
-        val node = kids.item(i)
-        if (node.nodeType == Node.ELEMENT_NODE && (node as Element).tagName == "key") {
-            val previous = node.previousSibling
-            if (previous != null && previous.nodeType == Node.TEXT_NODE) {
-                val text = previous.textContent
-                val newline = text.lastIndexOf('\n')
-                if (newline >= 0) return text.substring(newline + 1)
-            }
-        }
-    }
-    return fallback
-}
-
-private fun splashChildElements(node: Node): List<Element> {
-    val out = ArrayList<Element>()
-    val kids = node.childNodes
-    for (i in 0 until kids.length) (kids.item(i) as? Element)?.let(out::add)
-    return out
-}
-
-private fun splashHasInternalSubset(xml: String): Boolean {
-    val start = xml.indexOf("<!DOCTYPE", ignoreCase = true)
-    if (start < 0) return false
-    var quote: Char? = null
-    var i = start + 9
-    while (i < xml.length) {
-        val c = xml[i]
-        if (quote != null) {
-            if (c == quote) quote = null
-        } else when (c) {
-            '\'', '"' -> quote = c
-            '[' -> return true
-            '>' -> return false
-        }
-        i++
-    }
-    return true // an unterminated declaration is malformed; fail before parser work
-}
-
-private fun splashParsePlist(xml: String): Result<Document> = runCatching {
-    val factory = DocumentBuilderFactory.newInstance().apply {
-        isNamespaceAware = false
-        isValidating = false
-        isXIncludeAware = false
-        isExpandEntityReferences = false
-        setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-        setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-        setFeature("http://xml.org/sax/features/external-general-entities", false)
-        setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-        setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
-    }
-    val builder = factory.newDocumentBuilder().apply {
-        setEntityResolver { _, _ -> InputSource(StringReader("")) }
-    }
-    builder.parse(InputSource(StringReader(xml)))
-}
-
-private fun splashSerialize(doc: Document): String {
-    val factory = TransformerFactory.newInstance().apply {
-        setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-        setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-        setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
-    }
-    val transformer = factory.newTransformer().apply {
-        setOutputProperty(OutputKeys.METHOD, "xml")
-        setOutputProperty(OutputKeys.ENCODING, "UTF-8")
-        setOutputProperty(OutputKeys.INDENT, "no")
-        doc.doctype?.let { doctype ->
-            doctype.publicId?.let { setOutputProperty(OutputKeys.DOCTYPE_PUBLIC, it) }
-            doctype.systemId?.let { setOutputProperty(OutputKeys.DOCTYPE_SYSTEM, it) }
-        }
-    }
-    val writer = StringWriter()
-    transformer.transform(DOMSource(doc), StreamResult(writer))
-    // Any raw CR here is serializer-introduced: XML parsing normalized the
-    // source's line ends before the DOM existed.
-    return writer.toString().replace("\r\n", "\n")
-}
-
-private fun splashNormalize(serialized: String, original: String): String {
-    var result = serialized
-    if (!Regex("""<\?xml[^>]*\bstandalone\b""").containsMatchIn(original)) {
-        result = result.replace(Regex(""" standalone=["']no["']"""), "")
-    }
-    result = result.replace(Regex("""\?>\s*<!DOCTYPE"""), "?>\n<!DOCTYPE")
-    result = result.replace(Regex("""\?>\s*<plist"""), "?>\n<plist")
-    result = result.replace(Regex("""(<!DOCTYPE[^>]*>)\s*<plist"""), "$1\n<plist")
-    return when {
-        original.endsWith("\n") && !result.endsWith("\n") -> "$result\n"
-        !original.endsWith("\n") && result.endsWith("\n") -> result.dropLast(1)
-        else -> result
-    }
-}
+private val NO_PLIST_CHANGE = PlistSanitizeResult(null, emptyList(), emptyList(), emptyList())
