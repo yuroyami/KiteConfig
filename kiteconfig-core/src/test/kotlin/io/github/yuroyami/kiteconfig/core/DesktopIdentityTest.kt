@@ -71,6 +71,24 @@ class DesktopIdentityTest {
         assertTrue(failure.message!!.contains("desktop { linuxPackageName }"), failure.message)
     }
 
+    /** jpackage builds the .deb file, and it refuses a leading digit that Debian itself would take. */
+    @Test
+    fun `a derived name that starts with a digit is refused for a deb and names the escape hatch`() {
+        listOf("2048 Game", "7 Minute Workout").forEach { appName ->
+            val derived = deriveLinuxPackageName(appName)
+            val failure = assertThrows(KiteConfigException::class.java) { validateLinuxPackageName(derived) }
+            assertTrue(failure.message!!.contains("desktop { linuxPackageName }"), failure.message)
+        }
+    }
+
+    @Test
+    fun `an explicit Linux package name follows the rule of jpackage`() {
+        listOf("jetzy", "my-app", "lib++", "a1.b").forEach { assertEquals(it, validateLinuxPackageName(it)) }
+        listOf("9lives", "Jetzy", "my app", "x", "my_app", "My App!! ", "").forEach { name ->
+            assertThrows(KiteConfigException::class.java, { validateLinuxPackageName(name) }, name)
+        }
+    }
+
     @Test
     fun `the derived upgrade uuid is stable and depends on appId`() {
         assertEquals(deriveUpgradeUuid("com.acme.app"), deriveUpgradeUuid("com.acme.app"))

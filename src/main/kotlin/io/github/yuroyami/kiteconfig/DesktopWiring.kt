@@ -3,6 +3,7 @@ package io.github.yuroyami.kiteconfig
 import io.github.yuroyami.kiteconfig.core.deriveLinuxPackageName
 import io.github.yuroyami.kiteconfig.core.deriveUpgradeUuid
 import io.github.yuroyami.kiteconfig.core.validateDesktopPackageVersion
+import io.github.yuroyami.kiteconfig.core.validateLinuxPackageName
 import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.plugins.ExtensionAware
@@ -21,6 +22,9 @@ import org.jetbrains.compose.desktop.application.dsl.JvmApplicationDistributions
  * the latter and stay lenient only for the former.
  */
 internal enum class DesktopAppProbe { APPLICATION, NOT_APPLICATION, UNAVAILABLE }
+
+/** What a desktop application packages: its installer formats, and the Linux name it has. */
+internal data class DesktopPackaging(val formats: Set<String>, val linuxPackageName: String?)
 
 /**
  * Writes the single source of truth into Compose Desktop.
@@ -83,6 +87,24 @@ internal object DesktopWiring {
         }
     }
 
+    /**
+     * Reads the packaging of a detected desktop application, or null when it cannot be read.
+     * It only looks at a model that is already initialized, so it never creates one.
+     */
+    fun packaging(project: Project): DesktopPackaging? = runCatching {
+        val desktop = desktopExtension(project) ?: return null
+        val jvm = initialized(desktop, JVM_APPLICATION_FLAG)
+        val native = initialized(desktop, NATIVE_APPLICATION_FLAG)
+        if (!jvm && !native) return null
+        DesktopPackaging(
+            formats = buildSet {
+                if (jvm) desktop.application.nativeDistributions.targetFormats.forEach { add(it.name) }
+                if (native) desktop.nativeApplication.distributions.targetFormats.forEach { add(it.name) }
+            },
+            linuxPackageName = if (jvm) desktop.application.nativeDistributions.linux.packageName else null,
+        )
+    }.getOrNull()
+
     fun write(project: Project, ext: KiteConfigExtension, resilient: Boolean) {
         val desktop = desktopExtension(project) ?: return
         val jvmApplication = initialized(desktop, JVM_APPLICATION_FLAG)
@@ -135,11 +157,10 @@ internal object DesktopWiring {
     }
 
     /**
-     * Registers the icon generator for this project, or returns null when
-     * `desktop { icons }` resolves false. `logo { }` completeness is guaranteed by the
-     * root validation that runs before this: it fails configuration for an explicit
-     * `icons = true` with no usable logo, so by the time [KiteConfigExtension.effectiveDesktopIcons]
-     * reads true here, foreground plus exactly one background is already in place.
+     * Registers the icon generator for this project, or returns null when no
+     * `logo { }` art reaches desktop. The root validation runs before this and refuses a
+     * logo without a foreground or a background, so when
+     * [KiteConfigExtension.effectiveDesktopIcons] reads true here, both are in place.
      */
     private fun registerIconsTask(
         project: Project,
@@ -225,14 +246,17 @@ internal object DesktopWiring {
             val linux = distributions.linux
             // Per-format extra: an explicit module value is always kept.
             if (linux.packageName != null) return@wireValueGroup
+            // jpackage has a rule for the name of a .deb file, and an .rpm name is freer.
+            val buildsDeb = distributions.targetFormats.any { it.name == "Deb" }
+            fun checked(name: String) = if (buildsDeb) validateLinuxPackageName(name) else name
             val chosen = ext.desktop.linuxPackageName.orNull
             if (chosen != null) {
-                linux.packageName = chosen
+                linux.packageName = checked(chosen)
                 return@wireValueGroup
             }
             val packagesForLinux = distributions.targetFormats.any { it.name in LINUX_FORMATS }
             if (packagesForLinux && ext.appNameFlowsTo(KitePlatform.DESKTOP).get() && ext.effectiveAppNameFor(KitePlatform.DESKTOP).isPresent) {
-                linux.packageName = deriveLinuxPackageName(ext.effectiveAppNameFor(KitePlatform.DESKTOP).get())
+                linux.packageName = checked(deriveLinuxPackageName(ext.effectiveAppNameFor(KitePlatform.DESKTOP).get()))
             }
         }
         project.wireValueGroup(resilient, "the Windows upgrade code") {
