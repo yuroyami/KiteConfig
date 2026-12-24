@@ -4,7 +4,7 @@
 agp = "9.5.3"
 agp-floor = "8.5.2"
 kotlin = "2.5.0"
-compose = "1.13.0"
+compose = "1.14.0-alpha01"
 junit = "6.2.0-M1"
 
 [libraries]

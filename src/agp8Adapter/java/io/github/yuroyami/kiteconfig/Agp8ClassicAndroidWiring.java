@@ -132,7 +132,7 @@ final class Agp8ClassicAndroidWiring {
                     dc.setTargetSdk(in.targetSdk);
                 }
             }
-            applyJavaVersion(android.getCompileOptions(), in.javaVersion);
+            applyJavaVersion(android.getCompileOptions(), in.javaVersion, replaced);
             reportDrift(project, replaced);
             java.util.List<Triple<String, Object, Object>> flavors = new java.util.ArrayList<>();
             android.getProductFlavors().forEach(flavor -> {
@@ -187,7 +187,7 @@ final class Agp8ClassicAndroidWiring {
                 }
                 // Library modules have no targetSdk (AGP removed it).
             }
-            applyJavaVersion(android.getCompileOptions(), in.javaVersion);
+            applyJavaVersion(android.getCompileOptions(), in.javaVersion, replaced);
             reportDrift(project, replaced);
         });
     }
@@ -219,13 +219,18 @@ final class Agp8ClassicAndroidWiring {
         return android == null ? null : android.getNdkVersion();
     }
 
-    /** These levels cannot be read here, so a replaced one is not reported. */
     private static void applyJavaVersion(
         CompileOptions options,
-        Integer javaVersion
+        Integer javaVersion,
+        java.util.List<String> replaced
     ) {
         if (javaVersion == null) return;
         JavaVersion resolved = JavaVersion.toVersion(javaVersion);
+        for (String name : new String[] {"sourceCompatibility", "targetCompatibility"}) {
+            observeDrift(
+                replaced, "compileOptions." + name, WiringResilienceKt.declaredJavaLevel(options, name), resolved
+            );
+        }
         options.setSourceCompatibility(resolved);
         options.setTargetCompatibility(resolved);
     }

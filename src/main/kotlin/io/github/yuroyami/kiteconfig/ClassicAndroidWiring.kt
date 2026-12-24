@@ -167,7 +167,7 @@ internal object ClassicAndroidWiring {
             project.wireValueGroup(resilient, "the Java compatibility level") {
                 val level = ext.effectiveJvmTargetFor(KitePlatform.ANDROID)
                 if (level.isPresent) {
-                    applyJavaLevel(android, JavaVersion.toVersion(validateJavaVersion(level.get())))
+                    applyJavaLevel(android, JavaVersion.toVersion(validateJavaVersion(level.get())), drift)
                 }
             }
             drift.report()
@@ -231,7 +231,7 @@ internal object ClassicAndroidWiring {
             project.wireValueGroup(resilient, "the Java compatibility level") {
                 val level = ext.effectiveJvmTargetFor(KitePlatform.ANDROID)
                 if (level.isPresent) {
-                    applyJavaLevel(android, JavaVersion.toVersion(validateJavaVersion(level.get())))
+                    applyJavaLevel(android, JavaVersion.toVersion(validateJavaVersion(level.get())), drift)
                 }
             }
             drift.report()
@@ -247,13 +247,13 @@ internal object ClassicAndroidWiring {
         android.compileSdk { version = if (minor == null) release(level) else release(level) { minorApiLevel = minor } }
     }
 
-    /**
-     * The Android plugin refuses to read these two levels until it finalized them, so a
-     * module value that is replaced here cannot be reported.
-     */
-    private fun applyJavaLevel(android: CommonExtension, level: JavaVersion) {
-        android.compileOptions.sourceCompatibility = level
-        android.compileOptions.targetCompatibility = level
+    private fun applyJavaLevel(android: CommonExtension, level: JavaVersion, drift: ConfigDriftLog) {
+        val options = android.compileOptions
+        for (name in listOf("sourceCompatibility", "targetCompatibility")) {
+            drift.observe("compileOptions.$name", declaredJavaLevel(options, name), level)
+        }
+        options.sourceCompatibility = level
+        options.targetCompatibility = level
     }
 }
 

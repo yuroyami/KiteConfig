@@ -418,8 +418,7 @@ entries.
 App-scoped identity values are applied during AGP DSL finalization, after the
 module's own `android {}` block. A value declared in `kiteConfig { }` therefore wins.
 Leaving a value unset preserves the module's value. The build prints one warning
-that names the module values it replaced. It cannot name the Java source and target
-compatibility, because the Android plugin does not let it read them at that point.
+that names the module values it replaced.
 
 They go to `defaultConfig`, so a product flavor that sets `applicationId`,
 `versionCode` or `versionName` still wins over them. The build prints a warning
@@ -582,7 +581,7 @@ periods, in at least two dot-separated segments.
 plugin, `org.jetbrains.kotlin.plugin.compose`, on the same classpath, so both
 belong in the root `plugins { }` block with `apply false`, for the same
 classloader reason Kotlin and AGP already are. Supported Compose Gradle
-plugin releases are `1.11.0` through `1.13.x`. `kiteDoctor` reports the
+plugin releases are `1.11.0` through `1.14.x`. `kiteDoctor` reports the
 active version's compatibility.
 
 ## Kotlin/Native compiler opt-ins
@@ -728,9 +727,8 @@ must point to the installed resource. A module whose main manifest is not at
 
 The selected Xcode app target must define
 `ASSETCATALOG_COMPILER_APPICON_NAME` for the configured catalog, which is
-`AppIcon` by default. Explicit Xcode sync can align an existing assignment, but
-it refuses to invent a missing setting. Diagnostics check both Android and Apple
-consumption.
+`AppIcon` by default. The iOS rewrite aligns that setting, and adds it when the
+target does not state it. Diagnostics check both Android and Apple consumption.
 
 ### Android icons
 

@@ -650,10 +650,10 @@ class KiteConfigDiagnosticsTest {
     @Test
     fun `compose compatibility rejects an unsupported active version`() {
         val finding = KiteConfigDiagnosticEngine.evaluate(
-            quietContext().copy(composeRequired = true, composeOnClasspath = true, activeComposeVersion = "1.14.0"),
+            quietContext().copy(composeRequired = true, composeOnClasspath = true, activeComposeVersion = "1.15.0"),
         ).single { it.id == "KTCNFG082" }
         assertEquals(KiteConfigDiagnosticSeverity.ERROR, finding.severity, finding.toString())
-        assertEquals("1.14.0", finding.actual)
+        assertEquals("1.15.0", finding.actual)
     }
 
     @Test

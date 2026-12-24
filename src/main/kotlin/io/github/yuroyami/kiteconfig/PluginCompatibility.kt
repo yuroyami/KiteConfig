@@ -53,7 +53,7 @@ internal fun isSupportedKgpVersion(value: String): Boolean {
 internal fun isSupportedComposeVersion(value: String): Boolean {
     if (!COMPOSE_RUNTIME_VERSION.matches(value.trim())) return false
     val version = parseToolVersion(value) ?: return false
-    return version >= ToolVersion(1, 11, 0) && version < ToolVersion(1, 14, 0)
+    return version >= ToolVersion(1, 11, 0) && version < ToolVersion(1, 15, 0)
 }
 
 /**
@@ -63,6 +63,6 @@ internal fun isSupportedComposeVersion(value: String): Boolean {
 internal fun unsupportedComposeMessage(composeVersion: String?, guardsIgnored: Boolean): String? {
     if (composeVersion == null || guardsIgnored || isSupportedComposeVersion(composeVersion)) return null
     return "[KITECONFIG-COMPAT-008] Unsupported Compose Gradle plugin $composeVersion; " +
-        "this kiteconfig build supports Compose 1.11.0 through 1.13.x. " +
+        "this kiteconfig build supports Compose 1.11.0 through 1.14.x. " +
         "Set kiteConfig { ignoreVersionGuards = true } to proceed anyway."
 }

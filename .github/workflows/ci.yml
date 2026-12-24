@@ -114,6 +114,12 @@ jobs:
           ./gradlew agpCompatibilityTest \
             --configuration-cache --configuration-cache-problems=fail --stacktrace
 
+      # The APK, the iOS framework and the .dmg of one project with the four-line setup.
+      - name: Build all platforms of a wizard project
+        if: matrix.os == 'macos-15'
+        shell: bash
+        run: ./gradlew -Dorg.gradle.java.installations.paths="$JDK25_HOME" wizardBuildTest --stacktrace
+
       # The SBOM, the release check and the staging of the Maven candidate ran only in the
       # publish workflow. This step runs them on each commit. It uploads nothing.
       - name: Dry run of the release-only build steps

@@ -55,12 +55,14 @@ class PluginCompatibilityTest {
         assertTrue(isSupportedComposeVersion("1.12.0-beta03"))
         assertTrue(isSupportedComposeVersion("1.13.0"))
         assertTrue(isSupportedComposeVersion("1.13.0-beta01"))
+        assertTrue(isSupportedComposeVersion("1.14.0-alpha01"))
+        assertTrue(isSupportedComposeVersion("1.14.0"))
     }
 
     @Test
     fun `the compose range rejects versions outside it`() {
         assertFalse(isSupportedComposeVersion("1.10.9"))
-        assertFalse(isSupportedComposeVersion("1.14.0"))
+        assertFalse(isSupportedComposeVersion("1.15.0"))
         assertFalse(isSupportedComposeVersion("not-a-version"))
     }
 
@@ -74,8 +76,8 @@ class PluginCompatibilityTest {
 
     @Test
     fun `the compose gate lets a supported, an ignored and an unknown version pass`() {
-        assertNull(unsupportedComposeMessage("1.13.0", guardsIgnored = false))
-        assertNull(unsupportedComposeMessage("1.14.0-alpha01", guardsIgnored = true))
+        assertNull(unsupportedComposeMessage("1.14.0-alpha01", guardsIgnored = false))
+        assertNull(unsupportedComposeMessage("1.15.0-alpha01", guardsIgnored = true))
         assertNull(unsupportedComposeMessage(null, guardsIgnored = false))
     }
 }

@@ -345,12 +345,14 @@ class AgpCompatibilityFunctionalTest {
         assertDriftWarnings(result)
     }
 
-    /**
-     * The desktop values go through the Compose Gradle plugin. The other tests run the
-     * newest supported Compose line only. This fixture runs the oldest one.
-     */
+    /** The desktop values go through the Compose Gradle plugin. The next two tests run both ends of its range. */
     @Test
-    fun `Compose 1_11_1 receives the desktop identity`() {
+    fun `Compose 1_11_1 receives the desktop identity`() = assertDesktopIdentity("1.11.1")
+
+    @Test
+    fun `Compose 1_14_0-alpha01 receives the desktop identity`() = assertDesktopIdentity("1.14.0-alpha01")
+
+    private fun assertDesktopIdentity(composeVersion: String) {
         publishPluginFixture()
         write(
             "settings.gradle.kts",
@@ -369,7 +371,7 @@ class AgpCompatibilityFunctionalTest {
                     mavenCentral()
                 }
             }
-            rootProject.name = "compose-floor-fixture"
+            rootProject.name = "compose-range-fixture"
             include(":shared", ":desktopApp")
             """.trimIndent(),
         )
@@ -379,7 +381,7 @@ class AgpCompatibilityFunctionalTest {
             plugins {
                 id("org.jetbrains.kotlin.multiplatform") version "2.5.0" apply false
                 id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
-                id("org.jetbrains.compose") version "1.11.1" apply false
+                id("org.jetbrains.compose") version "$composeVersion" apply false
                 id("io.github.yuroyami.kiteconfig") version "test-fixture"
             }
             kiteConfig {
@@ -900,24 +902,6 @@ class AgpCompatibilityFunctionalTest {
             dispose()
         }
         ImageIO.write(image, "PNG", file)
-    }
-
-    /** Finds an SDK the same way a consumer build would, without guessing. */
-    private fun androidSdkDirectory(): File? {
-        sequenceOf("ANDROID_HOME", "ANDROID_SDK_ROOT")
-            .mapNotNull { System.getenv(it)?.takeIf(String::isNotBlank) }
-            .map(::File)
-            .firstOrNull { it.resolve("platforms").isDirectory }
-            ?.let { return it }
-        val local = File(System.getProperty("user.dir")).resolve("local.properties")
-        if (!local.isFile) return null
-        return local.readLines()
-            .firstOrNull { it.trimStart().startsWith("sdk.dir=") }
-            ?.substringAfter("sdk.dir=")
-            ?.replace("\\\\", "\\")
-            ?.trim()
-            ?.let(::File)
-            ?.takeIf { it.resolve("platforms").isDirectory }
     }
 
     private fun runMatrixFixture(
@@ -1514,54 +1498,9 @@ class AgpCompatibilityFunctionalTest {
      * purpose because TestKit injects that classpath in a scope separate from
      * externally resolved AGP plugins, which cannot exercise typed linkage.
      */
-    private fun publishPluginFixture() {
-        val sourceJar = File(
-            requireNotNull(System.getProperty("kiteconfig.test.pluginJar")) {
-                "agpCompatibilityTest did not provide the plugin JAR path"
-            },
-        )
-        check(sourceJar.isFile) { "Plugin JAR does not exist: $sourceJar" }
 
-        val mainBase = "plugin-repository/io/github/yuroyami/kiteconfig/test-fixture"
-        val markerBase =
-            "plugin-repository/io/github/yuroyami/kiteconfig/io.github.yuroyami.kiteconfig.gradle.plugin/test-fixture"
-        val publishedJar = File(projectDir, "$mainBase/kiteconfig-test-fixture.jar")
-        publishedJar.parentFile.mkdirs()
-        sourceJar.copyTo(publishedJar, overwrite = true)
-        write(
-            "$mainBase/kiteconfig-test-fixture.pom",
-            """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <project xmlns="http://maven.apache.org/POM/4.0.0">
-              <modelVersion>4.0.0</modelVersion>
-              <groupId>io.github.yuroyami</groupId>
-              <artifactId>kiteconfig</artifactId>
-              <version>test-fixture</version>
-              <packaging>jar</packaging>
-            </project>
-            """.trimIndent(),
-        )
-        write(
-            "$markerBase/io.github.yuroyami.kiteconfig.gradle.plugin-test-fixture.pom",
-            """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <project xmlns="http://maven.apache.org/POM/4.0.0">
-              <modelVersion>4.0.0</modelVersion>
-              <groupId>io.github.yuroyami.kiteconfig</groupId>
-              <artifactId>io.github.yuroyami.kiteconfig.gradle.plugin</artifactId>
-              <version>test-fixture</version>
-              <packaging>pom</packaging>
-              <dependencies>
-                <dependency>
-                  <groupId>io.github.yuroyami</groupId>
-                  <artifactId>kiteconfig</artifactId>
-                  <version>test-fixture</version>
-                </dependency>
-              </dependencies>
-            </project>
-            """.trimIndent(),
-        )
-    }
+    private fun publishPluginFixture() = publishPluginFixture(projectDir)
+
 
     @Test
     fun `AGP 8_5_2 library module with propagate version off does not evaluate an unencodable version`() {
@@ -1756,21 +1695,27 @@ class AgpCompatibilityFunctionalTest {
                 ":app declares values the single source of truth replaces: " +
                     "applicationId fixture.before -> dev.matrix.ssot, versionName 0.1.0 -> 2.3.4, " +
                     "versionCode 1 -> 1002003040, manifestPlaceholders.appName Before -> Matrix App, " +
-                    "compileSdk 34 -> 35, minSdk 21 -> 24, targetSdk 34 -> 35",
+                    "compileSdk 34 -> 35, minSdk 21 -> 24, targetSdk 34 -> 35, " +
+                    "compileOptions.sourceCompatibility 11 -> 17, " +
+                    "compileOptions.targetCompatibility 11 -> 17",
             ),
             result.output,
         )
         assertTrue(
             result.output.contains(
                 ":secondaryApp declares values the single source of truth replaces: " +
-                    "compileSdk 34 -> 35, minSdk 21 -> 24, targetSdk 34 -> 35",
+                    "compileSdk 34 -> 35, minSdk 21 -> 24, targetSdk 34 -> 35, " +
+                    "compileOptions.sourceCompatibility 11 -> 17, " +
+                    "compileOptions.targetCompatibility 11 -> 17",
             ),
             result.output,
         )
         assertTrue(
             result.output.contains(
                 ":library declares values the single source of truth replaces: " +
-                    "compileSdk 34 -> 35, minSdk 21 -> 24",
+                    "compileSdk 34 -> 35, minSdk 21 -> 24, " +
+                    "compileOptions.sourceCompatibility 11 -> 17, " +
+                    "compileOptions.targetCompatibility 11 -> 17",
             ),
             result.output,
         )
@@ -2016,6 +1961,114 @@ class AgpCompatibilityFunctionalTest {
 
         assertEquals(0xB00020, launcherPlate(File(projectDir, "app/build/outputs/apk/debug/app-debug.apk"), sdk))
         assertEquals(0x102A43, launcherPlate(File(projectDir, "app/build/outputs/apk/release/app-release-unsigned.apk"), sdk))
+    }
+
+    /** The icon references come from the overlay, and only when kiteApply installed the icons. */
+    @Test
+    fun `an application without an icon line builds before kiteApply and uses the icons after it`() {
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
+        listOf("8.5.2" to "8.9", "9.5.3" to "9.9.3").forEach { (agpVersion, gradleVersion) ->
+            projectDir.listFiles().orEmpty().forEach(File::deleteRecursively)
+            writeNoIconLineFixture(agpVersion, sdk, autoApply = false)
+            fun gradle(vararg arguments: String) = GradleRunner.create()
+                .withProjectDir(projectDir)
+                .withGradleVersion(gradleVersion)
+                .withArguments("--stacktrace", *arguments)
+                .build()
+
+            gradle(":app:assembleDebug")
+            assertFalse("android:icon" in mergedDebugManifest(), mergedDebugManifest())
+
+            gradle("kiteApply")
+            gradle(":app:assembleDebug")
+            assertIconReferences()
+
+            val doctor = gradle("kiteDoctor").output
+            assertTrue("[PASS] KTCNFG003" in doctor, doctor)
+        }
+    }
+
+    @Test
+    fun `an application without an icon line gets the icons in its first build with autoApply`() {
+        val sdk = requireOnCi(androidSdkDirectory(), "the Android SDK")
+        writeNoIconLineFixture("9.5.3", sdk, autoApply = true)
+
+        GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withGradleVersion("9.9.3")
+            .withArguments("--stacktrace", ":app:assembleDebug")
+            .build()
+
+        assertIconReferences()
+        assertEquals(0x102A43, launcherPlate(File(projectDir, "app/build/outputs/apk/debug/app-debug.apk"), sdk))
+    }
+
+    private fun mergedDebugManifest(): String = projectDir
+        .resolve("app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml")
+        .readText()
+
+    private fun assertIconReferences() {
+        val merged = mergedDebugManifest()
+        assertTrue("android:icon=\"@mipmap/ic_launcher\"" in merged, merged)
+        assertTrue("android:roundIcon=\"@mipmap/ic_launcher_round\"" in merged, merged)
+        assertFalse("android:icon" in projectDir.resolve("app/src/main/AndroidManifest.xml").readText())
+    }
+
+    private fun writeNoIconLineFixture(agpVersion: String, sdk: File, autoApply: Boolean) {
+        publishPluginFixture()
+        write("local.properties", "sdk.dir=${sdk.path.replace("\\", "\\\\")}")
+        write(
+            "settings.gradle",
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri(file('plugin-repository')) }
+                    google()
+                    mavenCentral()
+                    gradlePluginPortal()
+                }
+            }
+            dependencyResolutionManagement {
+                repositories {
+                    google()
+                    mavenCentral()
+                }
+            }
+            rootProject.name = 'no-icon-line-fixture'
+            include ':app'
+            """.trimIndent(),
+        )
+        write(
+            "build.gradle",
+            """
+            plugins {
+                id 'com.android.application' version '$agpVersion' apply false
+                id 'io.github.yuroyami.kiteconfig' version 'test-fixture'
+            }
+
+            kiteConfig {
+                appName = 'Icon App'
+                appId = 'dev.matrix.icon'
+                version = '1.0.0'
+                autoApply = $autoApply
+                android {
+                    compileSdk = 35
+                    minSdk = 24
+                    targetSdk = 35
+                }
+                logo {
+                    foreground = file('art/logo.png')
+                    background = color('#102A43')
+                }
+            }
+            """.trimIndent(),
+        )
+        write("app/build.gradle", "plugins { id 'com.android.application' }\nandroid { namespace = 'dev.matrix.icon' }\n")
+        writeCenteredMarkPng("art/logo.png")
+        write(
+            "app/src/main/AndroidManifest.xml",
+            "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"><application/></manifest>",
+        )
     }
 
     /**

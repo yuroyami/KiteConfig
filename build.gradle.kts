@@ -279,7 +279,7 @@ dependencies {
 
 tasks.named<Test>("test") {
     useJUnitPlatform {
-        excludeTags("agp-compatibility")
+        excludeTags("agp-compatibility", "wizard-build")
     }
 }
 
@@ -289,16 +289,16 @@ tasks.named<Test>("test") {
 // for the full OS/JDK/Gradle matrix.
 val testSourceSet = sourceSets.named("test")
 val pluginJarFile = tasks.named<Jar>("jar").flatMap { it.archiveFile }
-tasks.register<Test>("agpCompatibilityTest") {
+fun registerConsumerTest(name: String, tag: String, text: String) = tasks.register<Test>(name) {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    description = "Runs real AGP floor/current consumer-build compatibility fixtures."
+    description = text
     // TestKit starts each fixture daemon on the JVM of this test. Gradle 8.5 to 8.14 cannot
     // run on the JDK 25 build toolchain, and JDK 21 is the newest that every fixture supports.
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
     testClassesDirs = testSourceSet.get().output.classesDirs
     classpath = testSourceSet.get().runtimeClasspath
     useJUnitPlatform {
-        includeTags("agp-compatibility")
+        includeTags(tag)
     }
     // The jar reaches the fixtures as a declared input rather than through a
     // doFirst closure. That closure captured the build script, which the
@@ -311,6 +311,18 @@ tasks.register<Test>("agpCompatibilityTest") {
     )
     shouldRunAfter(tasks.named("test"))
 }
+registerConsumerTest(
+    "agpCompatibilityTest",
+    "agp-compatibility",
+    "Runs real AGP floor/current consumer-build compatibility fixtures.",
+)
+
+// The iOS framework and the .dmg need macOS, so CI runs this one on the macOS job only.
+registerConsumerTest(
+    "wizardBuildTest",
+    "wizard-build",
+    "Builds the APK, the iOS framework and the desktop package of a wizard project. Needs macOS.",
+)
 
 tasks.withType<Jar>().configureEach {
     // The unprivileged and protected release jobs build independently. Make

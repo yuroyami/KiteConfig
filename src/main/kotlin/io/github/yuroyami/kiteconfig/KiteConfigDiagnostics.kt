@@ -351,8 +351,8 @@ internal object KiteConfigDiagnosticEngine {
                     KiteConfigDiagnosticSeverity.ERROR,
                     "Compose Gradle plugin compatibility",
                     "Could not determine the active Compose Gradle plugin version.",
-                    "Use a Compose release in the supported range 1.11.0 through 1.13.x.",
-                    expected = "1.11.0..1.13.x",
+                    "Use a Compose release in the supported range 1.11.0 through 1.14.x.",
+                    expected = "1.11.0..1.14.x",
                 ),
             )
             !isSupportedComposeVersion(context.activeComposeVersion) -> add(
@@ -362,8 +362,8 @@ internal object KiteConfigDiagnosticEngine {
                     "Compose Gradle plugin compatibility",
                     "Active Compose Gradle plugin ${context.activeComposeVersion} is unsupported." +
                         if (context.versionGuardsIgnored) " ignoreVersionGuards keeps it active." else "",
-                    "Use a Compose release in the supported range 1.11.0 through 1.13.x.",
-                    expected = "1.11.0..1.13.x",
+                    "Use a Compose release in the supported range 1.11.0 through 1.14.x.",
+                    expected = "1.11.0..1.14.x",
                     actual = context.activeComposeVersion,
                 ),
             )

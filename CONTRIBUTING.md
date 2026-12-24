@@ -34,6 +34,10 @@ Run focused tests while you iterate, then run the full local check that CI runs:
 ./gradlew checkKotlinAbi
 ```
 
+On macOS, also run `./gradlew wizardBuildTest`. It builds the APK, the iOS
+framework and the desktop package of one project with the four-line setup. The
+first run downloads the Kotlin/Native compiler. CI runs it on the macOS job.
+
 Run that same configuration-cache command twice when you change the plugin
 lifecycle, or when you change how tasks depend on each other. Confirm that the
 second run reuses the cache.

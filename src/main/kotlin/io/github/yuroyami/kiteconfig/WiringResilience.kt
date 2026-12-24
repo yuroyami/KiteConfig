@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteconfig
 
+import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 
 /**
@@ -51,6 +52,22 @@ internal class ConfigDriftLog(private val project: Project) {
         )
     }
 }
+
+/**
+ * The `sourceCompatibility` or `targetCompatibility` that a module wrote in `compileOptions`,
+ * or null when it wrote none.
+ *
+ * The getters of the Android plugin throw until it finalized the levels, so this reads the
+ * private field behind them. It only names a replaced value in a warning: a plugin version
+ * without that field gives null, and the build goes on. The AGP 8 adapter calls it too.
+ */
+internal fun declaredJavaLevel(compileOptions: Any, name: String): JavaVersion? = runCatching {
+    generateSequence<Class<*>>(compileOptions.javaClass) { it.superclass }
+        .flatMap { it.declaredFields.asSequence() }
+        .firstOrNull { it.name == "_$name" }
+        ?.apply { isAccessible = true }
+        ?.get(compileOptions) as? JavaVersion
+}.getOrNull()
 
 /** An API level as the Android documentation writes it, `36` or `36.1`. Null when there is none. */
 internal fun sdkLabel(level: Int?, minor: Int?): String? =
