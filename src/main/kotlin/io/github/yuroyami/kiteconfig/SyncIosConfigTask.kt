@@ -21,6 +21,7 @@ import io.github.yuroyami.kiteconfig.core.planPodfileRewrite
 import io.github.yuroyami.kiteconfig.core.planTextChange
 import io.github.yuroyami.kiteconfig.core.readBoundedLogoPng
 import io.github.yuroyami.kiteconfig.core.readUtf8SnapshotStrict
+import io.github.yuroyami.kiteconfig.core.recoverStoppedRewrite
 import io.github.yuroyami.kiteconfig.core.renderIosSplashAssets
 import io.github.yuroyami.kiteconfig.core.requireContainedPath
 import io.github.yuroyami.kiteconfig.core.requireSwiftModuleIdentifier
@@ -35,8 +36,11 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 import java.awt.Color
@@ -198,12 +202,12 @@ internal fun discoverIosSwiftFiles(
  *
  * | Rail | Behaviour |
  * |---|---|
- * | Explicit only | never runs as part of an ordinary build; you invoke it by name |
+ * | Explicit only | runs when you invoke it by name. An ordinary build runs it only with `autoApply` on |
  * | Authorized | the matching DSL block must be configured, or the task is skipped |
  * | `-Pkiteconfig.dryRun=true` | reports what it would write **and remove**, changes nothing |
  * | `-Pkiteconfig.backups=true` | keeps a recovery copy before replacing anything (default) |
  * | Ownership | refuses to overwrite or delete a file it does not own |
- * | Atomic | staged then swapped, so an interrupted run leaves the tree intact |
+ * | Atomic per file | each file is replaced in one step. A failed run is rolled back, a killed run can be repeated |
  *
  * Both `-P` switches accept exactly `true` or `false`; anything else fails the
  * build rather than being read as `false`.
@@ -275,8 +279,11 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
     @get:Input @get:Optional abstract val splashDarkColor: Property<String>
 
     /** Validated at execution like the other source paths, so a missing file gets an actionable message. */
-    @get:Internal abstract val splashImage: RegularFileProperty
-    @get:Internal abstract val splashDarkImage: RegularFileProperty
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
+    abstract val splashImage: RegularFileProperty
+
+    @get:[InputFiles Optional PathSensitive(PathSensitivity.NONE)]
+    abstract val splashDarkImage: RegularFileProperty
 
     @TaskAction
     fun sync() {
@@ -285,6 +292,7 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         } catch (failure: IllegalArgumentException) {
             throw GradleException("Unsafe iOS migration root: ${failure.message}", failure)
         }
+        recoverStoppedRewrites(root, listOf(infoPlistFile, pbxprojFile, podfile), dryRun.get())
         val plan = mutableListOf<PlannedTextChange>()
         val summary = mutableListOf<String>()
         val budget = IosTextRewriteBudget()
@@ -689,5 +697,26 @@ internal abstract class SyncIosConfigTask : DefaultTask() {
         readBoundedLogoPng(file, label)
     } catch (failure: IllegalArgumentException) {
         throw GradleException("[kiteConfig] ${failure.message}", failure)
+    }
+}
+
+/**
+ * Puts back files that a stopped run of an older version moved away.
+ *
+ * Runs before a task looks at its files. Otherwise a parked project file reads as a project without one.
+ */
+internal fun DefaultTask.recoverStoppedRewrites(
+    root: java.io.File,
+    files: List<RegularFileProperty>,
+    dryRun: Boolean,
+) {
+    files.mapNotNull { it.asFile.orNull }.forEach { file ->
+        try {
+            recoverStoppedRewrite(root, file, dryRun, logger.asKiteLog())
+        } catch (_: IllegalArgumentException) {
+            // An unsafe path. The planner that reads the file reports it with the DSL name.
+        } catch (conflict: IllegalStateException) {
+            throw GradleException("[kiteConfig] ${conflict.message}", conflict)
+        }
     }
 }

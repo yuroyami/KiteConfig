@@ -54,12 +54,12 @@ import org.gradle.work.DisableCachingByDefault
  *
  * | Rail | Behaviour |
  * |---|---|
- * | Explicit only | never runs as part of an ordinary build; you invoke it by name |
+ * | Explicit only | runs when you invoke it by name. An ordinary build runs it only with `autoApply` on |
  * | Authorized | the matching DSL block must be configured, or the task is skipped |
  * | `-Pkiteconfig.dryRun=true` | reports what it would write **and remove**, changes nothing |
  * | `-Pkiteconfig.backups=true` | keeps a recovery copy before replacing anything (default) |
  * | Ownership | refuses to overwrite or delete a file it does not own |
- * | Atomic | staged then swapped, so an interrupted run leaves the tree intact |
+ * | Atomic per file | each file is replaced in one step. A failed run is rolled back, a killed run can be repeated |
  *
  * Both `-P` switches accept exactly `true` or `false`; anything else fails the
  * build rather than being read as `false`.
@@ -101,6 +101,7 @@ internal abstract class SanitizeIosProjectTask : DefaultTask() {
     @TaskAction
     fun sanitize() {
         val root = projectRootDir.asFile.get()
+        recoverStoppedRewrites(root, listOf(infoPlistFile), dryRun.get())
         val configuredFile = infoPlistFile.asFile.get()
         val file = try {
             requireContainedPath(root, configuredFile, mustExist = configuredFile.exists())
