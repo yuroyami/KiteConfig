@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
-/** Runs the real iOS tasks and reads the Info.plist they leave behind. */
-class IosInfoPlistFunctionalTest {
+/** Runs the real iOS tasks and reads the files they leave behind. */
+class IosApplyFunctionalTest {
     @TempDir
     lateinit var projectDir: File
 
@@ -190,5 +190,100 @@ class IosInfoPlistFunctionalTest {
         assertTrue(result.output.contains("the Xcode target reads iosApp/Config/App-Info.plist"), result.output)
         assertTrue(defaultPlist.readText().contains("\$(PRODUCT_NAME)"))
         assertEquals(oldPlist, projectDir.resolve("iosApp/Config/App-Info.plist").readText())
+    }
+
+    private fun findings(): String {
+        return runner("kiteDoctor").build().output
+    }
+
+    @Test
+    fun `a new foreground scale makes the installed icons stale`() {
+        writeXcodeProject()
+        fun icons(scale: String, debugScale: String) = configure(
+            """
+            logo { foreground = file("art/splash.png"); background = color("#112233") }
+            ios { logo { foregroundScale = $scale } }
+            debug { logo { foreground = file("art/splash.png"); background = color("#445566"); foregroundScale = $debugScale } }
+            ios { debug { configurations = listOf("Release") } }
+            """.trimIndent(),
+        )
+        icons("0.9", "0.8")
+        runner("kiteApplyIos").build()
+        findings().let {
+            assertTrue(it.contains("[PASS] KTCNFG022"), it)
+            assertTrue(it.contains("[PASS] KTCNFG025"), it)
+        }
+
+        icons("0.3", "0.8")
+        findings().let {
+            assertTrue(it.contains("[FAIL] KTCNFG022"), it)
+            assertTrue(it.contains("[PASS] KTCNFG025"), it)
+        }
+
+        icons("0.9", "0.2")
+        findings().let {
+            assertTrue(it.contains("[PASS] KTCNFG022"), it)
+            assertTrue(it.contains("[FAIL] KTCNFG025"), it)
+        }
+    }
+
+    @Test
+    fun `an edit in Xcode keeps the configuration cache of other builds`() {
+        writeXcodeProject()
+        configure("""logo { foreground = file("art/splash.png"); background = color("#112233") }""")
+        runner("help", "--configuration-cache").build()
+
+        val project = projectDir.resolve("iosApp/iosApp.xcodeproj/project.pbxproj")
+        project.appendText("// edited in Xcode\n")
+        val second = runner("help", "--configuration-cache").build()
+
+        assertTrue(second.output.contains("Reusing configuration cache"), second.output)
+    }
+
+    @Test
+    fun `a shared module rename lists the lines that it leaves`() {
+        writeXcodeProject()
+        write("iosApp/Podfile", "pod 'ComposeApp', :path => '../ComposeApp', :configurations => ['Debug']\n")
+        write("iosApp/iosApp/A.swift", "import ComposeApp\n@preconcurrency import ComposeApp\nlet a = ComposeApp.Foo()\n")
+        write("iosApp/iosApp/B.swift", "import Foundation\nlet broken = \"never closed\n")
+        configure("""ios { renameSharedModule(from = "ComposeApp", to = "Shared") }""")
+
+        val result = runner("kiteApplyIos").build()
+
+        listOf("Podfile:1: ", "iosApp/A.swift:2: ", "iosApp/A.swift:3: ").forEach {
+            assertTrue(result.output.contains("- $it"), "$it is missing: ${result.output}")
+        }
+        assertTrue(projectDir.resolve("iosApp/iosApp/A.swift").readText().startsWith("import Shared\n"))
+
+        write("iosApp/iosApp/C.swift", "import ComposeApp\nlet broken = \"never closed\n")
+        val refused = runner("kiteApplyIos").buildAndFail()
+        assertTrue(refused.output.contains("iosApp/C.swift, line 2: "), refused.output)
+    }
+
+    /** The name of a target is free, so the link task of `iosArm64("phone")` does not say iOS. */
+    @Test
+    fun `an iOS framework of a target with a custom name applies the plan`() {
+        configure("""appName = "Demo"; autoApply = true""")
+        projectDir.resolve("settings.gradle.kts").appendText(
+            "\ndependencyResolutionManagement { repositories { mavenCentral() } }\ninclude(\":shared\")\n",
+        )
+        projectDir.resolve("build.gradle.kts").apply {
+            writeText(readText().replace("plugins { ", "plugins { id(\"org.jetbrains.kotlin.multiplatform\") apply false; "))
+        }
+        write(
+            "shared/build.gradle.kts",
+            """
+            plugins { id("org.jetbrains.kotlin.multiplatform") }
+            kotlin {
+                iosArm64("phone").binaries.framework()
+                macosArm64("desk").binaries.framework()
+            }
+            """.trimIndent(),
+        )
+
+        val phone = runner(":shared:linkDebugFrameworkPhone", "--dry-run").build()
+        assertTrue(phone.output.contains(":kiteApplyIos SKIPPED"), phone.output)
+        val desk = runner(":shared:linkDebugFrameworkDesk", "--dry-run").build()
+        assertFalse(desk.output.contains(":kiteApplyIos"), desk.output)
     }
 }

@@ -76,6 +76,50 @@ public fun logoInputFingerprint(
     return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
+private const val IOS_ICON_RENDERER = "ios-appicon-renderer-v2"
+
+/**
+ * The fingerprint of one iOS app icon: every input that changes its pixels.
+ *
+ * The installer stores it and the diagnostics compare it, so both must call this function.
+ */
+@InternalKiteCoreApi
+public fun iosIconInputFingerprint(
+    foregroundSha256: String,
+    backgroundSha256: String?,
+    backgroundColor: String?,
+    overlaySha256: String?,
+    foregroundScale: Double?,
+): String = logoInputFingerprint(
+    rendererVersion = IOS_ICON_RENDERER,
+    foregroundSha256 = foregroundSha256,
+    backgroundSha256 = backgroundSha256,
+    backgroundColor = backgroundColor,
+    parameters = overlayFingerprintParameter(overlaySha256) +
+        ("foregroundScale" to (foregroundScale ?: IOS_ICON_DEFAULT_SCALE).toString()),
+)
+
+/** The scale of the art when `foregroundScale` is not set: it fills the canvas. */
+@InternalKiteCoreApi
+public const val IOS_ICON_DEFAULT_SCALE: Double = 1.0
+
+/** [iosIconInputFingerprint] for art that is still on disk. */
+@InternalKiteCoreApi
+public fun iosIconInputFingerprintForFiles(
+    foreground: File,
+    background: File?,
+    backgroundColor: String?,
+    overlay: File?,
+    foregroundScale: Double?,
+): String = iosIconInputFingerprint(
+    foregroundSha256 = boundedLogoFileSha256(foreground, "logo { foreground }"),
+    // A color wins over an image, the same as in the installer.
+    backgroundSha256 = background?.takeIf { backgroundColor == null }?.let { boundedLogoFileSha256(it, "logo { background }") },
+    backgroundColor = backgroundColor,
+    overlaySha256 = overlay?.let { boundedLogoFileSha256(it, "logo { overlay }") },
+    foregroundScale = foregroundScale,
+)
+
 @InternalKiteCoreApi
 public fun logoInputFingerprintForFiles(
     rendererVersion: String,

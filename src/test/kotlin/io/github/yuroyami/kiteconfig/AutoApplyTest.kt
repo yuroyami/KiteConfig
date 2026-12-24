@@ -118,10 +118,14 @@ class AutoApplyTest {
         root.extensions.getByType(KiteConfigExtension::class.java).autoApply.set(true)
         val android = child.tasks.register("preBuild").get()
         assertFalse(android.taskDependencies.getDependencies(android).any { it.path == ":kiteApplyIos" })
-        listOf("embedAndSignAppleFrameworkForXcode", "linkReleaseFrameworkIosArm64").forEach { name ->
+        listOf(
+            "embedAndSignAppleFrameworkForXcode",
+            "embedAndSignSharedKitAppleFrameworkForXcode",
+            "embedSwiftExportForXcode",
+            "linkReleaseFrameworkIosArm64",
+        ).forEach { name ->
             val ios = child.tasks.register(name).get()
             assertTrue(ios.taskDependencies.getDependencies(ios).any { it.path == ":kiteApplyIos" })
         }
     }
-
 }

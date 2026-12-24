@@ -10,6 +10,7 @@ import io.github.yuroyami.kiteconfig.core.interopOptIns
 import io.github.yuroyami.kiteconfig.core.invalidWorkerPackageReason
 import io.github.yuroyami.kiteconfig.core.iosAppIconCatalogName
 import io.github.yuroyami.kiteconfig.core.iosDeploymentTargetFrom
+import io.github.yuroyami.kiteconfig.core.iosIconInputFingerprintForFiles
 import io.github.yuroyami.kiteconfig.core.isValidKotlinIdentifier
 import io.github.yuroyami.kiteconfig.core.logoInputFingerprintForFiles
 import io.github.yuroyami.kiteconfig.core.requireSwiftModuleIdentifier
@@ -26,7 +27,6 @@ import io.github.yuroyami.kiteconfig.core.validateOptInMarker
 import io.github.yuroyami.kiteconfig.core.validatePublishedBuildNumber
 import io.github.yuroyami.kiteconfig.core.validatePublishedVersionCode
 import io.github.yuroyami.kiteconfig.core.validateSdkLevels
-import io.github.yuroyami.kiteconfig.core.validateUniversalAppIconDeploymentTarget
 import io.github.yuroyami.kiteconfig.core.validateVersionCode
 import io.github.yuroyami.kiteconfig.core.validateVersionName
 import org.gradle.api.Action
@@ -1121,6 +1121,8 @@ public class KiteConfigPlugin : Plugin<Project> {
             foregroundScale.set(ext.effectiveLogoScaleFor(KitePlatform.IOS))
             overlayPng.set(ext.effectiveLogoOverlayFor(KitePlatform.IOS))
             appiconsetDir.set(ext.effectiveIosAppIconDirectory)
+            pbxprojFile.set(ext.effectiveIosPbxproj)
+            targetNames.set(ext.effectiveIosTargets)
             outputFiles.from(ext.effectiveIosAppIconDirectory.map { dir -> SyncIosLogoTask.OUTPUT_FILE_NAMES.map { dir.file(it) } })
             dryRun.set(ext.effectiveDryRun)
             backup.set(ext.effectiveBackups)
@@ -1148,6 +1150,8 @@ public class KiteConfigPlugin : Plugin<Project> {
             foregroundScale.set(ext.effectiveDebugLogoScaleFor(KitePlatform.IOS))
             overlayPng.set(ext.effectiveDebugLogoOverlayFor(KitePlatform.IOS))
             appiconsetDir.set(ext.iosDebugAppIconDirectory)
+            pbxprojFile.set(ext.effectiveIosPbxproj)
+            targetNames.set(ext.effectiveIosTargets)
             outputFiles.from(ext.iosDebugAppIconDirectory.map { dir -> SyncIosLogoTask.OUTPUT_FILE_NAMES.map { dir.file(it) } })
             dryRun.set(ext.effectiveDryRun)
             backup.set(ext.effectiveBackups)
@@ -1328,14 +1332,21 @@ public class KiteConfigPlugin : Plugin<Project> {
             tasks.matching { it.name == "preBuild" }.configureEach(Action {
                 if (ext.effectiveAutoRewriteLogo.get()) dependsOn(root.tasks.named("kiteApplyAndroid"))
             })
-            tasks.matching {
-                it.name == "prepareKotlinIdeaImport" ||
-                    it.name == "embedAndSignAppleFrameworkForXcode" ||
-                    (it.name.startsWith("link") && it.name.contains("Framework") && it.name.contains("Ios"))
-            }.configureEach(Action {
+            tasks.matching(::isIosBuildEntry).configureEach(Action {
                 if (ext.effectiveAutoRewriteXcode.get()) dependsOn(root.tasks.named("kiteApplyIos"))
             })
         })
+    }
+
+    /** The tasks that the IDE and Xcode start, and the link tasks behind every iOS framework. */
+    private fun isIosBuildEntry(task: Task): Boolean {
+        val name = task.name
+        return name == "prepareKotlinIdeaImport" ||
+            name == "embedSwiftExportForXcode" ||
+            (name.startsWith("embedAndSign") && name.endsWith("AppleFrameworkForXcode")) ||
+            (name.startsWith("link") && name.contains("Framework") && name.contains("Ios")) ||
+            // A target can have any name, so the type of the task decides when it can be read.
+            (KGP_ON_CLASSPATH && NativeLinkTasks.linksIosFramework(task))
     }
 
     /** Targets or a package without `enabled = true` generate nothing, so say it once. */
@@ -1467,12 +1478,12 @@ public class KiteConfigPlugin : Plugin<Project> {
             if (!ext.effectiveSyncIos.get() || !ext.effectivePropagateLogo.get()) {
                 "disabled"
             } else {
-                logoInputFingerprintForFiles(
-                    rendererVersion = SyncIosLogoTask.RENDERER_FINGERPRINT_VERSION,
-                    foreground = ext.effectiveLogoForeground.get().asFile,
-                    background = ext.effectiveLogoBackground.orNull,
-                    backgroundColor = ext.effectiveLogoBackgroundColor.orNull,
+                iosIconInputFingerprintForFiles(
+                    foreground = ext.effectiveLogoForegroundFor(KitePlatform.IOS).get().asFile,
+                    background = ext.effectiveLogoBackgroundImageFor(KitePlatform.IOS).orNull,
+                    backgroundColor = ext.effectiveLogoBackgroundColorFor(KitePlatform.IOS).orNull,
                     overlay = ext.effectiveLogoOverlayFor(KitePlatform.IOS).orNull?.asFile,
+                    foregroundScale = ext.effectiveLogoScaleFor(KitePlatform.IOS).orNull,
                 )
             }
         })
@@ -1517,12 +1528,12 @@ public class KiteConfigPlugin : Plugin<Project> {
             if (!ext.effectiveSyncIos.get() || !ext.debugLogoFlowsTo(KitePlatform.IOS).get()) {
                 "disabled"
             } else {
-                logoInputFingerprintForFiles(
-                    rendererVersion = SyncIosLogoTask.RENDERER_FINGERPRINT_VERSION,
+                iosIconInputFingerprintForFiles(
                     foreground = ext.effectiveDebugLogoForegroundFor(KitePlatform.IOS).get().asFile,
                     background = ext.effectiveDebugLogoBackgroundImageFor(KitePlatform.IOS).orNull,
                     backgroundColor = ext.effectiveDebugLogoBackgroundColorFor(KitePlatform.IOS).orNull,
                     overlay = ext.effectiveDebugLogoOverlayFor(KitePlatform.IOS).orNull?.asFile,
+                    foregroundScale = ext.effectiveDebugLogoScaleFor(KitePlatform.IOS).orNull,
                 )
             }
         })
@@ -1826,15 +1837,6 @@ public class KiteConfigPlugin : Plugin<Project> {
                         )
                     }
                     ext.effectiveLogoBackgroundColor.orNull?.let(::validateLogoBackgroundColorHex)
-                    // The single-size universal catalog needs iOS 12. That fact lives
-                    // in the Xcode project, so it is read rather than asked for, and
-                    // only when the iOS icon is actually going to be installed.
-                    if (ext.effectiveIosLogoInstall.get()) {
-                        ext.effectiveIosPbxproj.orNull?.asFile
-                            ?.takeIf(java.io.File::isFile)
-                            ?.let { iosDeploymentTargetFrom(it.readText(), ext.effectiveIosTargets.get().toSet()) }
-                            ?.let(::validateUniversalAppIconDeploymentTarget)
-                    }
                 }
 
                 // Legacy takeover is validated as part of the Android installer's

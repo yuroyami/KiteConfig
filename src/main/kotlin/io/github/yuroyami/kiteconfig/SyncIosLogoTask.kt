@@ -1,5 +1,6 @@
 package io.github.yuroyami.kiteconfig
 
+import io.github.yuroyami.kiteconfig.core.IOS_ICON_DEFAULT_SCALE
 import io.github.yuroyami.kiteconfig.core.LogoPngSnapshot
 import io.github.yuroyami.kiteconfig.core.OwnedOutputSafety
 import io.github.yuroyami.kiteconfig.core.applyLogoOverlay
@@ -8,17 +9,20 @@ import io.github.yuroyami.kiteconfig.core.drawContainScaled
 import io.github.yuroyami.kiteconfig.core.drawCover
 import io.github.yuroyami.kiteconfig.core.encodePng
 import io.github.yuroyami.kiteconfig.core.flattenOverWhite
-import io.github.yuroyami.kiteconfig.core.logoInputFingerprint
-import io.github.yuroyami.kiteconfig.core.overlayFingerprintParameter
+import io.github.yuroyami.kiteconfig.core.iosDeploymentTargetFrom
+import io.github.yuroyami.kiteconfig.core.iosIconInputFingerprint
 import io.github.yuroyami.kiteconfig.core.parseLogoBackgroundColor
 import io.github.yuroyami.kiteconfig.core.readBoundedLogoPngSnapshot
+import io.github.yuroyami.kiteconfig.core.readUtf8SnapshotStrict
 import io.github.yuroyami.kiteconfig.core.solidColorImage
+import io.github.yuroyami.kiteconfig.core.validateUniversalAppIconDeploymentTarget
 import io.github.yuroyami.kiteconfig.core.withGraphics
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
@@ -41,8 +45,8 @@ import java.security.MessageDigest
  *    so any FG/BG transparency is composited against white.
  *  - Writes `AppIcon-1024.png` + a single-image universal `Contents.json`.
  *
- * Requires Xcode 14+ and an iOS deployment target of at least 12.0 (validated by
- * the root model). This is deliberately non-cacheable because it installs into a
+ * Requires Xcode 14+ and an iOS deployment target of at least 12.0. The task reads
+ * it from the Xcode project before it writes. This is deliberately non-cacheable because it installs into a
  * user-owned Xcode asset catalog and must execute configured recovery, ownership,
  * orphan, and path-safety checks on every invocation.
  *
@@ -74,6 +78,7 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
         projectRootDir.convention(project.layout.projectDirectory)
         install.convention(true)
         debugVariant.convention(false)
+        targetNames.convention(emptyList())
     }
 
     /** Validated explicitly so configured-but-missing files receive actionable plugin diagnostics. */
@@ -96,6 +101,10 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
 
     /** True when this task installs the debug catalog, so messages name `debug { logo { ... } }`. */
     @get:Input abstract val debugVariant: Property<Boolean>
+
+    /** The Xcode project that states the deployment target. A project that is not there states none. */
+    @get:Internal abstract val pbxprojFile: RegularFileProperty
+    @get:Input abstract val targetNames: ListProperty<String>
     @get:Internal abstract val dryRun: Property<Boolean>
     @get:Internal abstract val backup: Property<Boolean>
 
@@ -125,6 +134,9 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
                     "Fix the path or disable logo propagation.",
             )
         }
+        pbxprojFile.asFile.orNull?.takeIf(File::isFile)
+            ?.let { iosDeploymentTargetFrom(readUtf8SnapshotStrict(it).text, targetNames.get().toSet()) }
+            ?.let(::validateUniversalAppIconDeploymentTarget)
         val outDir = appiconsetDir.asFile.get()
         OwnedOutputSafety.requireInstallerInsideProject(
             outDir,
@@ -184,7 +196,7 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
             color = Color.WHITE
             fillRect(0, 0, IOS_SIZE, IOS_SIZE)
             drawCover(bg, 0, 0, IOS_SIZE, IOS_SIZE)
-            drawContainScaled(fg, IOS_SIZE, foregroundScale.getOrElse(1.0))
+            drawContainScaled(fg, IOS_SIZE, foregroundScale.getOrElse(IOS_ICON_DEFAULT_SCALE))
         }
 
         OwnedOutputSafety.requireSafePath(outDir, "iOS AppIcon output")
@@ -193,13 +205,12 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
             "AppIcon-1024.png" to pngBytes,
             "Contents.json" to CONTENTS_JSON.toByteArray(StandardCharsets.UTF_8),
         )
-        val configuredColor = backgroundColorHex.orNull
-        val inputFingerprint = logoInputFingerprint(
-            rendererVersion = RENDERER_FINGERPRINT_VERSION,
+        val inputFingerprint = iosIconInputFingerprint(
             foregroundSha256 = fgSnapshot.sha256,
             backgroundSha256 = bgSnapshot?.sha256,
-            backgroundColor = configuredColor,
-            parameters = overlayFingerprintParameter(overlaySnapshot?.sha256),
+            backgroundColor = backgroundColorHex.orNull,
+            overlaySha256 = overlaySnapshot?.sha256,
+            foregroundScale = foregroundScale.orNull,
         )
         warnOnOrphanIcons(outDir)
 
@@ -326,7 +337,6 @@ internal abstract class SyncIosLogoTask : DefaultTask() {
 
     companion object {
         internal const val IOS_SIZE = 1024
-        internal const val RENDERER_FINGERPRINT_VERSION = "ios-appicon-renderer-v1"
         private const val MAX_CATALOG_SCAN_ENTRIES = 10_000
         private const val MAX_DISPLAYED_ORPHANS = 20
         internal val OUTPUT_FILE_NAMES = listOf("AppIcon-1024.png", "Contents.json")
