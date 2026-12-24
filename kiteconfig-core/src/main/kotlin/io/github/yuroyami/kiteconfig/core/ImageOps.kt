@@ -2,10 +2,7 @@ package io.github.yuroyami.kiteconfig.core
 
 import java.awt.AlphaComposite
 import java.awt.Graphics2D
-import java.awt.Rectangle
 import java.awt.RenderingHints
-import java.awt.geom.Ellipse2D
-import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -25,7 +22,16 @@ internal const val MAX_LOGO_DIMENSION: Int = 4096
 internal const val MAX_LOGO_PIXELS: Long = 16L * 1024L * 1024L
 
 @InternalKiteCoreApi
-public data class LogoPngSnapshot(val image: BufferedImage, val sha256: String)
+public data class LogoPngSnapshot(val image: BufferedImage, val sha256: String) {
+    /**
+     * The same file with an image that is large enough for icons up to [largestTarget] pixels.
+     *
+     * One 4096 px image needs 64 MB, and a renderer can hold a foreground, an overlay and a
+     * background at the same time. No icon is larger than 1024 px, so the rest is only cost.
+     */
+    public fun reducedFor(largestTarget: Int): LogoPngSnapshot =
+        copy(image = halvedForTargets(image, largestTarget))
+}
 
 private val PNG_SIGNATURE = byteArrayOf(
     0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
@@ -123,6 +129,8 @@ private fun canonicalLogoBackgroundColor(value: String): String =
  * The signature and IHDR dimensions are checked before ImageIO allocates the
  * destination raster. This rejects format spoofing and caps both compressed and
  * decoded size so an image bomb cannot exhaust the Gradle daemon.
+ *
+ * The result is always 8-bit sRGB, whatever the encoding or the color profile of the file.
  */
 @InternalKiteCoreApi
 public fun readBoundedLogoPng(file: File, label: String): BufferedImage =
@@ -162,13 +170,12 @@ public fun readBoundedLogoPngSnapshot(file: File, label: String): LogoPngSnapsho
                     require(reader.formatName.equals("png", ignoreCase = true)) {
                         "$label must be decoded by a PNG reader, got ${reader.formatName}: ${file.path}"
                     }
-                    reader.setInput(stream, true, true)
+                    // Not forward only: large art is read in bands.
+                    reader.setInput(stream, false, true)
                     require(reader.getWidth(0).toLong() == width && reader.getHeight(0).toLong() == height) {
                         "$label PNG dimensions changed while decoding: ${file.path}"
                     }
-                    val image = reader.read(0)
-                        ?: throw IllegalArgumentException("$label decoded to no image: ${file.path}")
-                    return LogoPngSnapshot(image, sha256Hex(bytes))
+                    return LogoPngSnapshot(readPngAsSrgb(reader, bytes), sha256Hex(bytes))
                 } finally {
                     reader.dispose()
                 }
@@ -244,19 +251,38 @@ public inline fun BufferedImage.withGraphics(block: Graphics2D.() -> Unit): Buff
 
 internal fun newArgb(size: Int): BufferedImage = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
 
+/** [src] stretched to [w] x [h]. A smaller result averages all the source pixels. */
 @InternalKiteCoreApi
 public fun resize(src: BufferedImage, w: Int, h: Int): BufferedImage {
     if (src.width == w && src.height == h) return src
-    return BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB).withGraphics { drawImage(src, 0, 0, w, h, null) }
+    return scaledPart(src, w, h, 0, 0, w, h)
 }
 
 /** Draw [img] scaled to fit *inside* the box, preserving aspect ratio, centered. Never stretches. */
 @InternalKiteCoreApi
 public fun Graphics2D.drawContain(img: BufferedImage, x: Int, y: Int, w: Int, h: Int) {
-    val scale = minOf(w.toDouble() / img.width, h.toDouble() / img.height)
-    val dw = (img.width * scale).toInt().coerceAtLeast(1)
-    val dh = (img.height * scale).toInt().coerceAtLeast(1)
-    drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, null)
+    val dw = containedSide(img.width, img.height, w, h)
+    val dh = containedSide(img.height, img.width, h, w)
+    drawImage(resize(img, dw, dh), x + (w - dw) / 2, y + (h - dh) / 2, null)
+}
+
+/**
+ * One side of an image that is scaled to fit inside a box. The first of each pair is this side.
+ *
+ * Whole numbers only: a floating point product can end just below the box and lose a pixel.
+ */
+internal fun containedSide(side: Int, otherSide: Int, box: Int, otherBox: Int): Int {
+    // This side fills the box when the other side, at the same scale, still fits.
+    if (otherSide.toLong() * box <= otherBox.toLong() * side) return box
+    val rounded = (2L * side * otherBox + otherSide) / (2L * otherSide)
+    return rounded.toInt().coerceIn(1, maxOf(box, 1))
+}
+
+/** One side of an image that is scaled to cover a box. Never smaller than [box]. */
+internal fun coveringSide(side: Int, otherSide: Int, box: Int, otherBox: Int): Int {
+    if (otherSide.toLong() * box >= otherBox.toLong() * side) return box
+    // Rounded up, so the last row and column of the box are always covered.
+    return ((side.toLong() * otherBox + otherSide - 1) / otherSide).toInt()
 }
 
 /**
@@ -277,20 +303,19 @@ public fun Graphics2D.drawContainScaled(img: BufferedImage, canvas: Int, scale: 
 /** Draw [img] scaled to *cover* the box, preserving aspect ratio, centered; overflow is clipped. */
 @InternalKiteCoreApi
 public fun Graphics2D.drawCover(img: BufferedImage, x: Int, y: Int, w: Int, h: Int) {
-    val scale = maxOf(w.toDouble() / img.width, h.toDouble() / img.height)
-    val dw = (img.width * scale).toInt().coerceAtLeast(1)
-    val dh = (img.height * scale).toInt().coerceAtLeast(1)
-    val prevClip = clip
-    clip = Rectangle(x, y, w, h)
-    drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, null)
-    clip = prevClip
+    val dw = coveringSide(img.width, img.height, w, h)
+    val dh = coveringSide(img.height, img.width, h, w)
+    val part = if (dw == img.width && dh == img.height && dw == w && dh == h) {
+        img
+    } else {
+        // Only the visible part is made, because the overflow of a narrow image can be huge.
+        scaledPart(img, dw, dh, (dw - w) / 2, (dh - h) / 2, w, h)
+    }
+    drawImage(part, x, y, null)
 }
 
 internal fun applyCircleMask(src: BufferedImage): BufferedImage =
-    BufferedImage(src.width, src.height, BufferedImage.TYPE_INT_ARGB).withGraphics {
-        clip = Ellipse2D.Float(0f, 0f, src.width.toFloat(), src.height.toFloat())
-        drawImage(src, 0, 0, null)
-    }
+    maskedByRoundedCorners(src, src.width / 2.0, src.height / 2.0)
 
 /** Encode [image] as PNG bytes. [label] names the artifact in the failure message. */
 @InternalKiteCoreApi
@@ -310,14 +335,43 @@ public fun padToSafeZone(fg: BufferedImage, canvasSize: Int, ratio: Double): Buf
     return newArgb(canvasSize).withGraphics { drawContain(fg, offset, offset, safe, safe) }
 }
 
-/** Clip [src] to a rounded square. [cornerRatio] is the corner radius as a fraction of the side. */
+/**
+ * Centre [fg] in a square canvas so that a round mask of [ratio] of the side hides none of it.
+ *
+ * Art that already fits keeps the size of [padToSafeZone]. Art that reaches into the
+ * corners gets smaller, by its farthest visible pixel.
+ */
+@InternalKiteCoreApi
+public fun padToSafeCircle(fg: BufferedImage, canvasSize: Int, ratio: Double): BufferedImage {
+    val longerHalf = maxOf(fg.width, fg.height) / 2.0
+    val radius = visibleRadius(fg)
+    // A smooth round edge fades out up to one pixel past the circle, corner included.
+    if (radius <= longerHalf + 1.5) return padToSafeZone(fg, canvasSize, ratio)
+    // An even gap keeps the art exactly in the middle of the mask.
+    var side = (canvasSize * ratio * longerHalf / radius).toInt().coerceAtLeast(1)
+    if ((canvasSize - side) % 2 != 0 && side > 1) side -= 1
+    val offset = (canvasSize - side) / 2
+    return newArgb(canvasSize).withGraphics { drawContain(fg, offset, offset, side, side) }
+}
+
+/** Clip [src] to a rounded square with smooth corners. [cornerRatio] is the corner radius as a fraction of the side. */
 @InternalKiteCoreApi
 public fun applyRoundedRectMask(src: BufferedImage, cornerRatio: Double): BufferedImage {
-    val side = minOf(src.width, src.height).toFloat()
-    // RoundRectangle2D takes the arc DIAMETER, so a radius fraction doubles here.
-    val arc = (side * cornerRatio * 2).toFloat()
-    return BufferedImage(src.width, src.height, BufferedImage.TYPE_INT_ARGB).withGraphics {
-        clip = RoundRectangle2D.Float(0f, 0f, src.width.toFloat(), src.height.toFloat(), arc, arc)
-        drawImage(src, 0, 0, null)
-    }
+    val radius = minOf(src.width, src.height) * cornerRatio
+    return maskedByRoundedCorners(src, radius, radius)
+}
+
+/** Apple's icon grid: a rounded square of 824 px in the middle of a canvas of 1024 px. */
+private const val MACOS_GRID_CANVAS = 1024
+private const val MACOS_GRID_SQUARE = 824
+
+/** The corner radius of the grid, 185.4 px, as a fraction of the 824 px side. */
+private const val MACOS_CORNER_RATIO = 0.225
+
+/** [square] as a macOS icon: rounded, with the transparent border that other macOS icons have. */
+@InternalKiteCoreApi
+public fun macOsGridIcon(square: BufferedImage): BufferedImage {
+    val offset = (MACOS_GRID_CANVAS - MACOS_GRID_SQUARE) / 2
+    val rounded = applyRoundedRectMask(resize(square, MACOS_GRID_SQUARE, MACOS_GRID_SQUARE), MACOS_CORNER_RATIO)
+    return newArgb(MACOS_GRID_CANVAS).withGraphics { drawImage(rounded, offset, offset, null) }
 }

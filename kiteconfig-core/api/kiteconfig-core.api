@@ -1,4 +1,5 @@
 public final class io/github/yuroyami/kiteconfig/core/AndroidLauncherIconsKt {
+	public static final field LARGEST_ANDROID_ICON I
 	public static final fun getANDROID_DENSITIES ()Ljava/util/List;
 	public static final fun renderAndroidLauncherIcons (Ljava/awt/image/BufferedImage;Ljava/awt/image/BufferedImage;DZ)Ljava/util/LinkedHashMap;
 }
@@ -147,7 +148,9 @@ public final class io/github/yuroyami/kiteconfig/core/ImageOpsKt {
 	public static synthetic fun logoInputFingerprint$default (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Map;ILjava/lang/Object;)Ljava/lang/String;
 	public static final fun logoInputFingerprintForFiles (Ljava/lang/String;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Map;Ljava/io/File;)Ljava/lang/String;
 	public static synthetic fun logoInputFingerprintForFiles$default (Ljava/lang/String;Ljava/io/File;Ljava/io/File;Ljava/lang/String;Ljava/util/Map;Ljava/io/File;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun macOsGridIcon (Ljava/awt/image/BufferedImage;)Ljava/awt/image/BufferedImage;
 	public static final fun overlayFingerprintParameter (Ljava/lang/String;)Ljava/util/Map;
+	public static final fun padToSafeCircle (Ljava/awt/image/BufferedImage;ID)Ljava/awt/image/BufferedImage;
 	public static final fun padToSafeZone (Ljava/awt/image/BufferedImage;ID)Ljava/awt/image/BufferedImage;
 	public static final fun readBoundedLogoPng (Ljava/io/File;Ljava/lang/String;)Ljava/awt/image/BufferedImage;
 	public static final fun readBoundedLogoPngSnapshot (Ljava/io/File;Ljava/lang/String;)Lio/github/yuroyami/kiteconfig/core/LogoPngSnapshot;
@@ -216,6 +219,7 @@ public final class io/github/yuroyami/kiteconfig/core/LogoPngSnapshot {
 	public final fun getImage ()Ljava/awt/image/BufferedImage;
 	public final fun getSha256 ()Ljava/lang/String;
 	public fun hashCode ()I
+	public final fun reducedFor (I)Lio/github/yuroyami/kiteconfig/core/LogoPngSnapshot;
 	public fun toString ()Ljava/lang/String;
 }
 
