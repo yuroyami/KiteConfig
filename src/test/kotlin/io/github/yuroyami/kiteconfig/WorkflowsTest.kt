@@ -47,7 +47,7 @@ class WorkflowsTest {
 
     @Test
     fun `a release reuses no build output of another run`() {
-        val publish = File(".github/workflows/publish.yml").readText()
+        val publish = File(".github/workflows/publish.yml").readText().replace("\r\n", "\n")
         val setups = publish.split("uses: gradle/actions/setup-gradle@").drop(1)
         assertTrue(setups.isNotEmpty())
         for (setup in setups) {

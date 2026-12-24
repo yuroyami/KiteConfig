@@ -712,6 +712,7 @@ class PbxprojRewriteTest {
     @Test
     fun `a project at the size limit is rewritten and a larger one is refused`() {
         val project = checkNotNull(javaClass.getResource("/fixtures/WizardApp.xcodeproj/project.pbxproj")).readText()
+            .replace("\r\n", "\n") // git on Windows checks the file out with CRLF
         val anchor = "objects = {\n"
         val filler = buildString(MAX_PBXPROJ_CHARS) {
             var index = 0

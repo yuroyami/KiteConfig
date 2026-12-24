@@ -242,7 +242,7 @@ class SourceInstallSafetyTest {
     fun `every guide has the same ignore rules and they match the files that are not for git`() {
         val block = Regex("```gitignore\\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
         val rules = listOf("README.md", "FEATURES.md", "toolchain/README.md").map { document ->
-            block.findAll(File(document).readText()).map { it.groupValues[1] }.single { "kiteconfig" in it }
+            block.findAll(File(document).readText().replace("\r\n", "\n")).map { it.groupValues[1] }.single { "kiteconfig" in it }
         }
         assertEquals(1, rules.toSet().size, rules.toString())
 

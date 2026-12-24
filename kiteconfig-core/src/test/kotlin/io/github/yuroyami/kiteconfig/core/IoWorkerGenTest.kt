@@ -110,11 +110,12 @@ class IoWorkerGenTest {
             self.onmessage({ data: { id: 7, payload: ${kotlinStringLiteral(payload)} } });
         """.trimIndent()
         val process = try {
-            ProcessBuilder("node", "-e", script).redirectErrorStream(true).start()
+            // Not as an argument: the command line of Windows drops the quotes of the script.
+            ProcessBuilder("node", "-").redirectErrorStream(true).start()
         } catch (_: java.io.IOException) {
             org.junit.jupiter.api.Assumptions.abort<Process>("node is not installed")
         }
-        process.outputStream.close()
+        process.outputStream.bufferedWriter().use { it.write(script) }
         return process.inputStream.bufferedReader().readText().trim()
     }
 

@@ -59,7 +59,9 @@ class RealXcodeProjectCompatibilityTest {
             "PRODUCT_NAME = Jetzy;",
         )
         assertEquals(settings("com.example.jetzy.debug") + settings("com.example.jetzy"), addedLines(original, first.text))
-        assertTrue("\n\t\t\t\tCURRENT_PROJECT_VERSION = 1001002000;\n\t\t\t\tDEVELOPMENT_ASSET_PATHS" in first.text, first.text)
+        // git on Windows checks the fixture out with CRLF, and the rewrite keeps the line ends.
+        val end = if ("\r\n" in original) "\r\n" else "\n"
+        assertTrue("\n\t\t\t\tCURRENT_PROJECT_VERSION = 1001002000;$end\t\t\t\tDEVELOPMENT_ASSET_PATHS" in first.text, first.text)
 
         val second = rewrite(first.text)
         assertEquals(first.text, second.text)
