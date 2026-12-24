@@ -260,7 +260,7 @@ public fun validateJavaVersion(value: Int, property: String = "jvm { target }"):
 public fun validateLogoSafeZoneRatio(value: Double): Double {
     if (!value.isFinite() || value <= 0.0 || value > 1.0) {
         throw KiteConfigException(
-            "kiteConfig { logo { android { safeZone } } } must be finite and in (0, 1]; got $value.",
+            "kiteConfig { android { logo { foregroundScale } } } must be finite and in (0, 1]; got $value.",
         )
     }
     return value
@@ -274,7 +274,7 @@ public fun validateNdkVersion(value: String): String {
     }
     if (!valid) {
         throw KiteConfigException(
-            "kiteConfig { android { ndkVersion } } must contain three or four bounded numeric " +
+            "kiteConfig { android { ndk } } must contain three or four bounded numeric " +
                 "components; got \"${diagnosticSafeText(value, 64)}\"."
         )
     }

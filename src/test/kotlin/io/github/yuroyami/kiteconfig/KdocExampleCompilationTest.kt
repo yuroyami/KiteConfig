@@ -19,6 +19,9 @@ import javax.imageio.ImageIO
  */
 class KdocExampleCompilationTest {
 
+    /** A block that only `kiteConfig { }` has. `android { }` or `plugins { }` alone can belong to Gradle. */
+    private val rootTopic = Regex("""^(splash|logo|modules|locales|version|debug|optIns|web|buildConfig|jvm|ios|desktop) \{""")
+
     private data class Example(val source: String, val index: Int, val code: String)
 
     /**
@@ -59,6 +62,10 @@ class KdocExampleCompilationTest {
                                 .joinToString("\n")
                             if (body.trimStart().startsWith("kiteConfig {")) {
                                 found += Example(file.name, found.size + 1, code)
+                            } else if (rootTopic.containsMatchIn(body.trimStart())) {
+                                // A fence that shows one topic stands inside kiteConfig { }.
+                                val imports = code.lines().filter { it.startsWith("import ") }.joinToString("\n")
+                                found += Example(file.name, found.size + 1, "$imports\nkiteConfig {\n$body\n}")
                             }
                         }
                         inside -> buffer += line

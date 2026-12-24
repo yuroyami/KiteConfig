@@ -357,6 +357,10 @@ tasks.withType<BaseCyclonedxTask>().configureEach {
 // them here, so this repo still builds standalone from a fresh clone.
 dokka {
     moduleName.set("KiteConfig")
+    // A KDoc link that points nowhere is an error, so a renamed type cannot leave one behind.
+    dokkaPublications.configureEach {
+        failOnWarning.set(true)
+    }
     pluginsConfiguration.html {
         customStyleSheets.from(layout.projectDirectory.file("docs/api-theme/kite.css"))
         templatesDir.set(layout.projectDirectory.dir("dokka-templates"))

@@ -128,7 +128,7 @@ class AndroidSplashGenTest {
 
         val failure = assertThrows(GradleException::class.java) { task.generate() }
 
-        assertTrue(failure.message.orEmpty().contains("splash { android { theme"), failure.message)
+        assertTrue(failure.message.orEmpty().contains("android { splash { theme"), failure.message)
     }
 
     @Test
