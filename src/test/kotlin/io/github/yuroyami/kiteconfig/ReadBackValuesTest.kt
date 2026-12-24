@@ -64,4 +64,23 @@ class ReadBackValuesTest {
         assertEquals(35, read.compileSdk.get())
         assertEquals("27.0.12077973", read.ndk.get())
     }
+
+    @Test
+    fun `each platform reads back the value it receives`() {
+        val e = values()
+        e.version.set("1.4.0")
+        e.locales { tags.set(listOf("en")) }
+        e.android.version.set("2.0.0")
+        e.ios.locales { tags.set(listOf("en", "ja")) }
+        e.android.jvm { target.set(11); toolchain.set(17) }
+        val read: KiteConfigValues = e
+
+        assertEquals("2.0.0", read.versionFor(KitePlatform.ANDROID).get())
+        assertEquals("1.4.0", read.versionFor(KitePlatform.IOS).get())
+        assertEquals(listOf("en", "ja"), read.localesFor(KitePlatform.IOS).get())
+        assertEquals(listOf("en"), read.localesFor(KitePlatform.ANDROID).get())
+        assertEquals(11, read.jvmTargetFor(KitePlatform.ANDROID).get())
+        assertEquals(17, read.jvmToolchainFor(KitePlatform.ANDROID).get())
+        assertEquals(null, read.jvmTargetFor(KitePlatform.DESKTOP).orNull)
+    }
 }

@@ -28,7 +28,12 @@ import org.gradle.api.provider.Property
 @KiteDsl
 public abstract class KiteVersionScope {
 
-    internal abstract val schemeProp: Property<VersionCodeScheme>
+    /**
+     * The scheme that turns the version into a build number. [scheme] with an argument sets it.
+     *
+     * Default: unset, which means [VersionSchemes.DEFAULT].
+     */
+    public abstract val scheme: Property<VersionCodeScheme>
 
     /**
      * Extra counter for re-uploading the same release version to a store.
@@ -37,7 +42,7 @@ public abstract class KiteVersionScope {
     public abstract val rebuild: Property<Int>
 
     /** Use a built-in scheme, for example `scheme(VersionSchemes.DEFAULT)`. */
-    public fun scheme(scheme: VersionCodeScheme): Unit = schemeProp.set(scheme)
+    public fun scheme(scheme: VersionCodeScheme): Unit = this.scheme.set(scheme)
 }
 
 /**

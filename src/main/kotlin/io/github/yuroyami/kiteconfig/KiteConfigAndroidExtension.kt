@@ -107,7 +107,11 @@ public abstract class KiteConfigAndroidExtension : KitePlatformExtension() {
 
 
 
-    /** Set any subset of the three SDK levels in one line. */
+    /**
+     * Set any subset of the three SDK levels in one line. A Groovy script has no named
+     * arguments here, so it can leave out the last ones only: `sdk(26, 36)`.
+     */
+    @JvmOverloads
     public fun sdk(min: Int? = null, target: Int? = null, compile: Int? = null) {
         min?.let(minSdk::set)
         target?.let(targetSdk::set)

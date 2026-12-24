@@ -47,6 +47,18 @@ import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.targets.js.dsl.KotlinJsSubTargetContainerDsl
 
 /**
+ * Whether the typed peer-plugin adapters may run for this consumer.
+ *
+ * [supported] answers "is this version on the tested matrix". [ignoreGuards] is
+ * the user's explicit decision to run anyway. Every adapter branch asks this one
+ * function, because a branch that consults [supported] alone leaves its
+ * integration silently off while the console reports that the typed
+ * integrations stayed active.
+ */
+internal fun typedIntegrationsActive(supported: Boolean, ignoreGuards: Boolean): Boolean =
+    supported || ignoreGuards
+
+/**
  * Root aggregation plugin for the `kiteConfig` application model.
  *
  * Applying the plugin configures only provider-backed Android/KMP adapters and
@@ -59,18 +71,6 @@ import org.jetbrains.kotlin.gradle.targets.js.dsl.KotlinJsSubTargetContainerDsl
  * Java 17. KGP-typed integrations require KGP to be declared in the root plugin
  * classloader; requested features fail with guidance when that contract is not met.
  */
-/**
- * Whether the typed peer-plugin adapters may run for this consumer.
- *
- * [supported] answers "is this version on the tested matrix". [ignoreGuards] is
- * the user's explicit decision to run anyway. Every adapter branch asks this one
- * function, because a branch that consults [supported] alone leaves its
- * integration silently off while the console reports that the typed
- * integrations stayed active.
- */
-internal fun typedIntegrationsActive(supported: Boolean, ignoreGuards: Boolean): Boolean =
-    supported || ignoreGuards
-
 public class KiteConfigPlugin : Plugin<Project> {
 
     override fun apply(target: Project) {
@@ -121,7 +121,7 @@ public class KiteConfigPlugin : Plugin<Project> {
         val androidExtension = extAware.extensions.create<KiteConfigAndroidExtension>("android")
         val iosExtension = extAware.extensions.create<KiteConfigIosExtension>("ios")
         (iosExtension as ExtensionAware).extensions.create<KiteInfoPlistScope>("infoPlist")
-        iosExtension.xcodeTargetNames.convention(emptyList())
+        iosExtension.xcodeTargets.convention(emptyList())
         extAware.extensions.create<KiteLogoScope>("logo")
         extAware.extensions.create<KiteConfigNativeOptInsExtension>("optIns").apply {
             builtIns.convention(true)
@@ -538,6 +538,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                     )
 
                 selectedApplications.isNotEmpty() -> {
+                    requireKnownProjects(target, selectedApplications, "modules { androidApps }")
                     val unknown = selectedApplications.toSet() - detectedAndroidApplications
                     if (unknown.isNotEmpty()) {
                         throw GradleException(
@@ -710,6 +711,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                         )
                     }
                 } else {
+                    requireKnownProjects(target, selectedDesktopApps, "modules { desktopApps }")
                     val unknown = selectedDesktopApps.toSet() - detectedComposeProjects
                     if (unknown.isNotEmpty()) {
                         throw GradleException(
@@ -739,6 +741,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                 )
             }
             if (ext.effectiveBuildConfigEnabled.get() && selectedSharedProject !in detectedKmpProjects) {
+                requireKnownProjects(target, listOfNotNull(selectedSharedProject), "modules { shared }")
                 throw GradleException(
                     "kiteConfig buildConfig project '$selectedSharedProject' does not apply " +
                         "org.jetbrains.kotlin.multiplatform."
@@ -771,6 +774,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                             "optIns { projects(\":shared\") } or modules { shared = \":shared\" }."
                     )
                 }
+                requireKnownProjects(target, interopProjects, "optIns { projects } or modules { shared }")
                 val invalid = interopProjects.toSet() - detectedKmpProjects
                 if (invalid.isNotEmpty()) {
                     throw GradleException(
@@ -794,6 +798,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                             "web { ioWorker { projects(\":shared\") } } or modules { shared = \":shared\" }."
                     )
                 }
+                requireKnownProjects(target, effectiveWebProjects, "web { ioWorker { projects } } or modules { shared }")
                 val invalid = effectiveWebProjects.toSet() - detectedKmpProjects
                 if (invalid.isNotEmpty()) {
                     throw GradleException(
@@ -923,8 +928,8 @@ public class KiteConfigPlugin : Plugin<Project> {
     /**
      * Generate the runtime [generateBuildConfigSource] object into the shared
      * module's `commonMain`. Scoped to the resolved shared project path,
-     * KGP-guarded by the caller, and deferred to `afterEvaluate` so the source
-     * sets exist.
+     * KGP-guarded by the caller, and called once every project is evaluated, because
+     * the shared module can come from detection.
      */
     private fun wireBuildConfig(project: Project, ext: KiteConfigExtension) {
         val cfg = ext.buildConfig
@@ -1521,16 +1526,6 @@ public class KiteConfigPlugin : Plugin<Project> {
     }
 
     /**
-     * Freeze every validated DSL input before subprojects can observe it.
-     *
-     * `locales` alone is not value-frozen here: its convention walks the shared
-     * module's compose resources, and when the shared module comes from sole-KMP
-     * detection it is only known at projectsEvaluated, after this freeze runs.
-     * Freezing the value here, or on first read, would lock an empty list before
-     * detection could speak. Mutation is still blocked; projectsEvaluated
-     * finalizes the value once it is knowable.
-     */
-    /**
      * Every rule the model has to satisfy, collected rather than thrown.
      *
      * One layer, two renderings: an ordinary build fails on the first finding,
@@ -1747,6 +1742,16 @@ public class KiteConfigPlugin : Plugin<Project> {
     internal fun collectModelFindings(ext: KiteConfigExtension): List<String> =
         collectModelFailures(ext).map(::diagnosticExceptionSummary)
 
+    /**
+     * Freeze every validated DSL input before subprojects can observe it.
+     *
+     * `locales` alone is not value-frozen here: its convention walks the shared
+     * module's compose resources, and when the shared module comes from sole-KMP
+     * detection it is only known at projectsEvaluated, after this freeze runs.
+     * Freezing the value here, or on first read, would lock an empty list before
+     * detection could speak. Mutation is still blocked; projectsEvaluated
+     * finalizes the value once it is knowable.
+     */
     private fun finalizeModel(ext: KiteConfigExtension) {
         modelValues(ext).forEach { value ->
             if (ext.localeTagLists.any { it === value }) {
@@ -1772,7 +1777,7 @@ public class KiteConfigPlugin : Plugin<Project> {
      * providers over these values, so locking the sources locks the views too.
      */
     @OptIn(DiscouragedKiteApi::class)
-    private fun modelValues(ext: KiteConfigExtension): List<HasConfigurableValue> =
+    internal fun modelValues(ext: KiteConfigExtension): List<HasConfigurableValue> =
         listOf(
             ext.appName, ext.version, ext.appId,
             ext.jvmScope.target, ext.jvmScope.toolchain,
@@ -1783,7 +1788,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             ext.buildConfig.enabled, ext.optIns.enabled, ext.web.ioWorker.enabled,
             ext.skipped, ext.allowed,
         ) + listOf(
-            ext.localesScope.tags,
+            ext.localesScope.tags, ext.localesScope.enabled,
             ext.logo.foreground, ext.logo.background, ext.logo.foregroundScale, ext.logo.overlay,
             ext.logo.enabled,
             ext.splash.enabled,
@@ -1795,7 +1800,7 @@ public class KiteConfigPlugin : Plugin<Project> {
         ) + listOf(
             ext.android.compileSdk, ext.android.minSdk,
             ext.android.targetSdk, ext.android.ndk,
-            ext.versionScope.schemeProp, ext.versionScope.rebuild,
+            ext.versionScope.scheme, ext.versionScope.rebuild,
             ext.android.androidLocales.filterResources,
         ) + KitePlatform.entries.flatMap { platform ->
             val block = ext.platformExtension(platform)
@@ -1804,7 +1809,7 @@ public class KiteConfigPlugin : Plugin<Project> {
                 block.appNameDetails.enabled,
                 block.appIdDetails.suffix, block.appIdDetails.enabled,
                 block.version,
-                block.versionDetails.schemeProp, block.versionDetails.rebuild,
+                block.versionDetails.scheme, block.versionDetails.rebuild,
                 block.versionDetails.buildNumber, block.versionDetails.publishedBuildNumber,
                 block.versionDetails.enabled,
                 block.localesDetails.tags, block.localesDetails.enabled,
@@ -1821,7 +1826,7 @@ public class KiteConfigPlugin : Plugin<Project> {
             ext.ios.appDirectory, ext.ios.appIconDirectory,
         ) + listOf(
             ext.ios.infoPlist.path, ext.ios.infoPlist.nonExemptEncryption,
-            ext.ios.infoPlist.proMotion, ext.ios.xcodeTargetNames,
+            ext.ios.infoPlist.proMotion, ext.ios.xcodeTargets,
             ext.ios.previousSharedModuleName, ext.ios.newSharedModuleName,
         ) + listOf(
             ext.autoApply, ext.desktop.desktopLogo.roundMac,

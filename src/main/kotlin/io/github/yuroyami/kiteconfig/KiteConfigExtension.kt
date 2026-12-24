@@ -256,7 +256,6 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     internal val splash: KiteSplashScope
         get() = nested()
 
-    /** Turned on for [p] when that platform, or the root, asked for a launch screen. */
     /**
      * True only when the root selected [p] AND that platform's own gate says so.
      *
@@ -267,6 +266,7 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     private fun gated(p: KitePlatform, delivered: () -> Provider<Boolean>): Provider<Boolean> =
         flowsTo(p).flatMap { selected -> if (selected) delivered() else providers.provider { false } }
 
+    /** Turned on for [p] when that platform, or the root, asked for a launch screen. */
     internal fun splashEnabledFor(p: KitePlatform): Provider<Boolean> =
         platformExtension(p).splashDetails.enabled.orElse(splash.enabled).orElse(false)
 
@@ -747,6 +747,22 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     override fun appNameFor(platform: KitePlatform): Provider<String> =
         effectiveAppNameFor(platform)
 
+    /** The version [platform] shows. See [KiteConfigValues.versionFor]. */
+    override fun versionFor(platform: KitePlatform): Provider<String> =
+        effectiveVersionFor(platform)
+
+    /** The locale tags of [platform]. See [KiteConfigValues.localesFor]. */
+    override fun localesFor(platform: KitePlatform): Provider<List<String>> =
+        canonicalLocalesFor(platform)
+
+    /** The Java release level of [platform]. See [KiteConfigValues.jvmTargetFor]. */
+    override fun jvmTargetFor(platform: KitePlatform): Provider<Int> =
+        effectiveJvmTargetFor(platform)
+
+    /** The JDK of [platform]. See [KiteConfigValues.jvmToolchainFor]. */
+    override fun jvmToolchainFor(platform: KitePlatform): Provider<Int> =
+        effectiveJvmToolchainFor(platform)
+
     /** The identifier the debug build of [platform] gets. See [KiteConfigValues.debugAppIdFor]. */
     override fun debugAppIdFor(platform: KitePlatform): Provider<String> =
         effectiveDebugAppIdFor(platform)
@@ -929,8 +945,8 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
         platformExtension(p).versionDetails.rebuild.orElse(versionScope.rebuild).orElse(0)
 
     private fun effectiveSchemeFor(p: KitePlatform): Provider<VersionCodeScheme> =
-        platformExtension(p).versionDetails.schemeProp
-            .orElse(versionScope.schemeProp)
+        platformExtension(p).versionDetails.scheme
+            .orElse(versionScope.scheme)
             .orElse(VersionSchemes.DEFAULT)
 
     /** The build number [p] receives: its own exact value, otherwise the scheme's answer. */
@@ -1022,7 +1038,7 @@ public abstract class KiteConfigExtension : KiteFlowScope(), KiteConfigValues {
     }
 
     internal val effectiveIosTargets: Provider<List<String>>
-        get() = ios.xcodeTargetNames
+        get() = ios.xcodeTargets
 
     /**
      * Managed keys carry the value you declared.

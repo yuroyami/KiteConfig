@@ -150,12 +150,15 @@ public abstract class KiteConfigIosExtension : KitePlatformExtension() {
      * Needed only when the project has more than one application target. With
      * one, KiteConfig finds it. Naming a target that is not an application
      * target, or one that matches twice, is reported with the candidates.
+     *
+     * Default: empty. Set it to replace a list that a convention plugin named.
      */
-    public fun xcodeTargets(vararg names: String) {
-        xcodeTargetNames.addAll(*names)
-    }
+    public abstract val xcodeTargets: ListProperty<String>
 
-    internal abstract val xcodeTargetNames: ListProperty<String>
+    /** Adds one or more names to [xcodeTargets]. Repeated calls add up. */
+    public fun xcodeTargets(vararg names: String) {
+        xcodeTargets.addAll(*names)
+    }
 
     // --- Transitions ----------------------------------------------------------
 
@@ -177,7 +180,9 @@ public abstract class KiteConfigIosExtension : KitePlatformExtension() {
         newSharedModuleName.set(to)
     }
 
-    internal abstract val previousSharedModuleName: Property<String>
+    /** The Swift module name in the files today, the `from` of [renameSharedModule]. */
+    public abstract val previousSharedModuleName: Property<String>
 
-    internal abstract val newSharedModuleName: Property<String>
+    /** The Swift module name you want, the `to` of [renameSharedModule]. Setting it asks for the rename. */
+    public abstract val newSharedModuleName: Property<String>
 }

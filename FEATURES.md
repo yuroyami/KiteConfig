@@ -67,13 +67,13 @@ supported.
 | `<platform> { version { publishedBuildNumber } }` | Unset | The highest number already shipped on that platform. The next one must beat it. |
 | `locales { tags }` | Discovered from the shared module's Compose resources | An explicit list replaces discovery. An explicitly empty list means no locales. |
 | `<topic> { enabled }` in a platform block | `true` for declared values | Turning it off stops the write and leaves the value readable. |
-| `skip(p)` / `only(p)` at the root | every platform found | The outer boundary. Exclusion wins over everything, and `only()` with no arguments is an error. |
+| `skip(p)` / `only(p)` at the root | every platform found | The outer boundary. Exclusion wins over everything. `only()` with no arguments is an error, and `skip()` with none changes nothing. |
 | `autoApply` | `false` | Ordinary builds change nothing you commit. `kiteApply` applies the plan when you run it. |
 | `android { sdk(...) }` | Not configured | SDK alignment runs exactly when at least one of `compileSdk`, `minSdk`, `targetSdk`, or `ndk` is set. |
 | `android { locales { filterResources } }` | `false` | Locales do not prune packaged Android resources unless you opt in. |
 | `logo { foreground }` | Unset | Setting it turns the topic on. Nothing is installed without art. |
 | `logo { background }` | Unset | One choice: `color("#RRGGBB")` or `image(file(...))`. |
-| `logo { foregroundScale }` | Each renderer's own ratio | A shared linear ratio in `(0, 1]`, overridable per platform. Unset, existing icons do not move. |
+| `logo { foregroundScale }` | Each renderer's own ratio | A shared linear ratio in `(0, 1]`, overridable per platform. Unset, existing icons do not move. In a Groovy script write `foregroundScale 0.75`, without the equals sign. |
 | `logo { overlay }` | Unset | A PNG drawn over the mark, at the same size and position. |
 | `debug { }` | Off | Each debug value is off until you set it, and applies only where the matching release value is applied. Android reads it for the `debug` build type, iOS for the `Debug` configuration. |
 | `android { debug { buildTypes } }` | `debug` | The build types that receive the debug values. |
@@ -83,7 +83,7 @@ supported.
 | `splash { dark }` | On once a dark value is set | A platform can drop it with `dark { enabled = false }`. |
 | `android { splash { theme } }` | Unset | The app theme the generated style inherits. |
 | `ios { infoPlist { proMotion } }` and `{ nonExemptEncryption }` | Unset | An unset key is left exactly as it is. |
-| `ios { xcodeTargets(...) }` | Empty | KiteConfig finds a sole application target. Naming one is needed only when several exist. |
+| `ios { xcodeTargets(...) }` | Empty | KiteConfig finds a sole application target. Naming one is needed only when several exist. Calls add up; `xcodeTargets = listOf(...)` replaces the list. |
 | `ios { renameSharedModule(...) }` | Not called | Podfile and Swift module-reference migration is off. |
 | `optIns` | Off | On once a marker is added, or with `enabled = true` for the built-in set alone. |
 | `buildConfig` | Off | On once a field is declared, or with `enabled = true` for identity-only output. |
