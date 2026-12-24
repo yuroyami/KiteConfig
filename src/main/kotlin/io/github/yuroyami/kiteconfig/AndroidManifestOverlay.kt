@@ -4,12 +4,16 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.Project
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.kotlin.dsl.register
 
@@ -44,6 +48,14 @@ internal abstract class GenerateAndroidManifestOverlayTask : DefaultTask() {
     @get:[Input Optional]
     abstract val theme: Property<String>
 
+    /** The launcher icon files in the module. Empty when the logo does not reach Android. */
+    @get:[InputFiles PathSensitive(PathSensitivity.RELATIVE)]
+    abstract val launcherIcons: ConfigurableFileCollection
+
+    /** The module's own manifests, which keep every icon they name. */
+    @get:[InputFiles PathSensitive(PathSensitivity.RELATIVE)]
+    abstract val moduleManifests: ConfigurableFileCollection
+
     @get:OutputFile
     abstract val outputFile: RegularFileProperty
 
@@ -52,8 +64,24 @@ internal abstract class GenerateAndroidManifestOverlayTask : DefaultTask() {
         val attributes = buildList {
             label.orNull?.let { add("android:label" to validatedLabel(it)) }
             theme.orNull?.let { add("android:theme" to it) }
+            addAll(iconAttributes())
         }
         outputFile.get().asFile.also { it.parentFile?.mkdirs() }.writeText(manifestText(attributes))
+    }
+
+    /**
+     * The icon references, only for resources that exist now: before the first kiteApply there
+     * are none, and a reference to a missing resource fails the build. Without a main manifest
+     * at the usual place the module keeps its manifest elsewhere, so nothing is known about it.
+     */
+    private fun iconAttributes(): List<Pair<String, String>> {
+        val manifests = moduleManifests.files.filter { it.isFile }
+        if (manifests.none { it.parentFile.name == "main" }) return emptyList()
+        val texts = manifests.map { it.readText() }
+        val installed = launcherIcons.files.filter { it.isFile }.map { it.nameWithoutExtension }.toSet()
+        return listOf("android:icon" to "ic_launcher", "android:roundIcon" to "ic_launcher_round")
+            .filter { (attribute, resource) -> resource in installed && texts.none { attribute in it } }
+            .map { (attribute, resource) -> attribute to "@mipmap/$resource" }
     }
 
     /**
@@ -101,6 +129,16 @@ private fun escapeXmlAttribute(value: String): String = value
     .replace("\"", "&quot;")
     .replace("'", "&apos;")
 
+/** Points the overlay at the launcher icons and the manifests of [project]. */
+private fun GenerateAndroidManifestOverlayTask.readIconsOf(project: Project, ext: KiteConfigExtension) {
+    if (!ext.logoFlowsTo(KitePlatform.ANDROID).get()) return
+    // With automatic application the icons are written in the same build, first.
+    mustRunAfter(":kiteInternalAndroidLogo")
+    val sources = project.layout.projectDirectory.dir("src")
+    launcherIcons.from(project.fileTree(sources.dir("main/res")) { include("mipmap*/ic_launcher.*", "mipmap*/ic_launcher_round.*") })
+    moduleManifests.from(project.fileTree(sources) { include("*/AndroidManifest.xml") })
+}
+
 /**
  * Wires the generated overlay onto one `com.android.application` module.
  *
@@ -126,6 +164,7 @@ internal fun wireAndroidManifestOverlay(
         if (ext.effectiveAndroidSplash.get()) {
             theme.set("@style/$ANDROID_SPLASH_STYLE")
         }
+        readIconsOf(project, ext)
         outputFile.set(project.layout.buildDirectory.file("generated/kiteconfig/manifest/AndroidManifest.xml"))
     }
 
@@ -137,6 +176,7 @@ internal fun wireAndroidManifestOverlay(
         if (ext.effectiveAndroidSplash.get()) {
             theme.set("@style/$ANDROID_SPLASH_STYLE")
         }
+        readIconsOf(project, ext)
         outputFile.set(project.layout.buildDirectory.file("generated/kiteconfig/manifest-debug/AndroidManifest.xml"))
     }
 
@@ -150,7 +190,8 @@ internal fun wireAndroidManifestOverlay(
             val selectedHere = selectedApplications.isEmpty() || project.path in selectedApplications
             val carriesLabel = ext.appNameFlowsTo(KitePlatform.ANDROID).get() &&
                 ext.effectiveAppNameFor(KitePlatform.ANDROID).isPresent
-            overlayFlows = selectedHere && (carriesLabel || ext.effectiveAndroidSplash.get())
+            overlayFlows = selectedHere &&
+                (carriesLabel || ext.effectiveAndroidSplash.get() || ext.logoFlowsTo(KitePlatform.ANDROID).get())
             debugLabelFlows = selectedHere && ext.debugAppNameFlowsTo(KitePlatform.ANDROID).get() &&
                 variant.buildType?.let { it in ext.effectiveAndroidDebugBuildTypes.get() } == true
         }
