@@ -73,7 +73,7 @@ This needs KiteConfig 3.0.0 or newer, and a project on Kotlin Toolchain 0.15.0 o
    ```
 
    The script installs the plugin module of the latest release in `./kiteconfig`.
-   To install one release, run `bash install-kiteconfig.sh 3.3.0`.
+   To install one release, run `bash install-kiteconfig.sh 3.4.0`.
 
 6. Add the module to `project.yaml`, under both `modules` and `plugins`.
    The script prints these lines when they are missing:

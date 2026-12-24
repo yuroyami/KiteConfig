@@ -4,7 +4,7 @@ All notable changes to this project are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions track the
 Gradle Plugin Portal releases.
 
-## Unreleased
+## 3.4.0
 
 ### Added
 
@@ -17,6 +17,9 @@ Gradle Plugin Portal releases.
 
 ### Changed
 
+- KiteConfig supports the Compose Gradle plugin 1.11.0 through 1.14.x, alpha
+  versions included. The upper limit was 1.13.x. The plugin compiles against
+  1.14.0-alpha01.
 - The Kotlin Toolchain plugin module needs Kotlin Toolchain 0.15.0 or newer.
   Before, the minimum was 0.14.1. The install script stops on an older
   toolchain. Run `./kotlin update` before you install.
@@ -57,8 +60,9 @@ Gradle Plugin Portal releases.
   module by name in `modules { shared }`. The build stops with that message.
   Before, it used an old generated file or none.
 - The warning about replaced module values also names the NDK version, the
-  `appName` placeholder and the `jvmTarget` of the module's `kotlin { }` block. A second warning names product flavor values that win over
-  `kiteConfig { }`.
+  `appName` placeholder, the source and target compatibility of `compileOptions`,
+  and the `jvmTarget` of the module's `kotlin { }` block. A second warning names
+  product flavor values that win over `kiteConfig { }`.
 - A Kotlin module of AGP 9 with built-in Kotlin gets `android { jvm { target } }`
   for Kotlin too, even when the module sets its own `jvmTarget`.
 - `android { jvm { } }` no longer changes the JVM targets of a Kotlin
