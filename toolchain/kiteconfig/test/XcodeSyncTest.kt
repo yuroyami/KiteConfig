@@ -155,9 +155,11 @@ class XcodeSyncTest {
     @Test
     fun `errors for the version and the build number name the module yaml setting`() {
         val root = project()
-        val version = assertFailsWith<IllegalArgumentException> { sync(root, version = "1.2.3.4", buildNumber = "7") }
-        assertTrue(version.message.orEmpty().startsWith("plugins: kiteconfig: version"), version.message)
-        val build = assertFailsWith<IllegalArgumentException> { sync(root, buildNumber = "abc") }
-        assertTrue(build.message.orEmpty().startsWith("plugins: kiteconfig: buildNumber"), build.message)
+        val version = assertFailsWith<IllegalStateException> { sync(root, version = "1.2.3.4", buildNumber = "7") }
+        assertTrue("  plugins: kiteconfig: version" in version.message.orEmpty(), version.message)
+        assertTrue("kiteConfig {" !in version.message.orEmpty(), version.message)
+        val build = assertFailsWith<IllegalStateException> { sync(root, buildNumber = "abc") }
+        assertTrue("  plugins: kiteconfig: buildNumber" in build.message.orEmpty(), build.message)
+        assertTrue("kiteConfig {" !in build.message.orEmpty(), build.message)
     }
 }

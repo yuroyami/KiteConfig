@@ -92,6 +92,9 @@ internal inline fun <T> inToolchainWords(block: () -> T): T = try {
     block()
 } catch (failure: KiteConfigException) {
     throw IllegalArgumentException(failure.message.orEmpty().inToolchainWords(), failure)
+} catch (failure: IllegalArgumentException) {
+    // The shared code also uses `require`, for example for the buildConfig fields.
+    throw IllegalArgumentException(failure.message.orEmpty().inToolchainWords(), failure)
 }
 
 /** The shared code names Gradle DSL in its messages. A `module.yaml` user needs the setting name. */
