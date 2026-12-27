@@ -72,9 +72,9 @@ class RenameSweepTest {
             .filterNot { it.name in exemptFiles }
             .flatMap { file ->
                 val lines = file.readLines()
-                // The README's closing history section names every old spelling
+                // The closing section of the upgrade page names every old spelling
                 // on purpose, so the sweep stops where that section begins.
-                val limit = if (file.name == "README.md") {
+                val limit = if (file.name == "upgrading.md") {
                     lines.indexOfFirst { it.startsWith("## Name and version history") }
                         .takeIf { it >= 0 } ?: lines.size
                 } else {

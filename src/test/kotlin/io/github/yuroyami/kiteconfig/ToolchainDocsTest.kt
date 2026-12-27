@@ -11,9 +11,9 @@ class ToolchainDocsTest {
 
     @Test
     fun `no document pipes the install script into a shell`() {
-        val documents = listOf("README.md", "FEATURES.md", "toolchain/README.md", "docs/index.md")
+        val documents = listOf("README.md", "FEATURES.md", "toolchain/README.md").map(::File) + docsPages()
         for (document in documents) {
-            val text = File(document).readText()
+            val text = document.readText()
             assertFalse(Regex("""curl[^\n]*\|\s*(ba)?sh""").containsMatchIn(text), "$document pipes a download into a shell")
             assertFalse(
                 text.contains("KiteConfig/main/toolchain/install-kiteconfig.sh"),
@@ -55,7 +55,7 @@ class ToolchainDocsTest {
     @Test
     fun `the other documents link to the table and keep no list of their own`() {
         val anchor = "toolchain/README.md#what-the-plugin-can-and-cannot-do"
-        val readme = File("README.md").readText().substringAfter("## Kotlin Toolchain projects").substringBefore("\n## ")
+        val readme = File("README.md").readText().substringAfter("## Setup with the Kotlin Toolchain").substringBefore("\n## ")
         val features = File("FEATURES.md").readText().substringAfter("## Kotlin Toolchain plugin").substringBefore("\n## ")
         for ((name, section) in listOf("README.md" to readme, "FEATURES.md" to features)) {
             assertTrue(section.contains(anchor), "$name does not link to the table")

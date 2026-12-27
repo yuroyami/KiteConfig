@@ -2,9 +2,13 @@
 
 # KiteConfig
 
-One place to declare a Kotlin Multiplatform app's identity: name, version, bundle
-ID, locales and SDK levels. KiteConfig propagates it to the Android, Xcode and
-Kotlin files that each normally keep their own copy.
+A build plugin for Gradle and the
+[Kotlin Toolchain](https://github.com/yuroyami/KiteConfig/blob/main/toolchain/README.md).
+You get one config block for your Kotlin Multiplatform (KMP) app. It unifies the
+app name, app id, version number and code, logo, launch screen, locales and SDK
+levels on Android, iOS and desktop.
+
+The Gradle plugin does all of this. The Kotlin Toolchain plugin does a part of it.
 
 <div class="kite-hero-actions" markdown>
 [Get started](#the-shortest-setup-that-does-something){ .kite-primary }
@@ -104,9 +108,14 @@ changes it would still make, and writes nothing. `dryRun = true` does the same f
 
 <div class="kite-cards" markdown>
 
-<a class="kite-card" href="https://github.com/yuroyami/KiteConfig#readme">
-<strong>README</strong>
-<span>The full guide: the whole surface, the task table, and how to upgrade.</span>
+<a class="kite-card" href="settings/">
+<strong>Every setting</strong>
+<span>All settings in one block, with the default of each one.</span>
+</a>
+
+<a class="kite-card" href="applying-changes/">
+<strong>How changes are applied</strong>
+<span>The tasks, the safety rules, and when Xcode sees a new value.</span>
 </a>
 
 <a class="kite-card" href="api/">
@@ -121,7 +130,7 @@ changes it would still make, and writes nothing. `dryRun = true` does the same f
 
 <a class="kite-card" href="https://github.com/yuroyami/KiteConfig/blob/main/CHANGELOG.md">
 <strong>Changelog</strong>
-<span>Release history, including the upgrade from 1.0.0.</span>
+<span>What changed in each release.</span>
 </a>
 
 </div>
@@ -141,51 +150,7 @@ android {
 }
 ```
 
-| Group | Values |
-| --- | --- |
-| Version | `version`, `versionFor(platform)`, `versionCode`, `iosBuildNumber`, `iosMarketingVersion`, `desktopBuildNumber` |
-| Identity | `appName`, `appNameFor(platform)`, `appId`, `appIdFor(platform)`, `androidApplicationId`, `iosBundleId`, `desktopBundleId` |
-| Build | `canonicalLocales`, `localesFor(platform)`, `jvmTarget`, `jvmTargetFor(platform)`, `jvmToolchain`, `jvmToolchainFor(platform)`, `resolvedSharedProjectPath`, `minSdk`, `targetSdk`, `compileSdk`, `ndk` |
-
-Every one is a lazy `Provider`, so wiring one into another task's property costs
-nothing at configuration time:
-
-```kotlin
-someOtherTask.someProperty.set(kiteConfig.androidApplicationId)
-```
-
-These accessors supply no defaults and never return null. A value the root build
-file never set has no value at all, and reading it stops the build. That is on
-purpose: quietly falling back to something like `?: 24` would put a second copy
-of that number in the consumer, which is the duplication this plugin exists to
-remove.
-
-Reading across projects means this is not compatible with Gradle Isolated
-Projects. Neither is the rest of the plugin.
-
-### When values resolve
-
-Most values are settled before any subproject build file runs, so reading them
-eagerly during configuration is safe:
-
-```kotlin
-versionCode = kiteConfig.versionCode.get()
-```
-
-Two resolve later, because they depend on inspecting every project first:
-
-| Value | Reading it eagerly |
-| --- | --- |
-| `canonicalLocales` | returns an empty list, unless you set `locales { tags }` |
-| `resolvedSharedProjectPath` | has no value, unless `modules { shared }` is declared |
-
-Neither affects what the build itself uses; the cost is only to the caller that
-asked too early. Wire them into a task instead and let them resolve at execution
-time:
-
-```kotlin
-someTask.localeList.set(kiteConfig.canonicalLocales)
-```
+[Reading values back](reading-values.md) lists the values and says when each one is ready.
 
 ## Compatibility
 

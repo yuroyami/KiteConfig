@@ -232,7 +232,7 @@ tasks.named<Test>("test") {
         fileTree("art"),
         fileTree("toolchain") { exclude("**/build/**", "**/.kiteconfig/**", "**/.gradle/**", "**/.kotlin/**") },
         "README.md", "FEATURES.md", "CHANGELOG.md", "CONTRIBUTING.md",
-        "docs/index.md", "docs/requirements.txt", "build.gradle.kts",
+        fileTree("docs") { include("*.md") }, "docs/requirements.txt", "build.gradle.kts",
     )
         .withPropertyName("kiteConfigCheckedRepositoryFiles")
         .withPathSensitivity(PathSensitivity.RELATIVE)

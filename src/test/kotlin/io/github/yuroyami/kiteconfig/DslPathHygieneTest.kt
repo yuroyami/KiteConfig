@@ -121,12 +121,11 @@ class DslPathHygieneTest {
     @Test
     fun `every DSL path in the reference documents exists`() {
         val codeSpan = Regex("`([^`]+)`")
-        val offences = listOf("README.md", "FEATURES.md", "docs/index.md").flatMap { path ->
-            // The upgrade table of README.md names the old spellings on purpose.
-            val lines = File(path).readLines()
-            val upgrade = lines.indexOfFirst { it.startsWith("## ") && it.contains("Upgrad", ignoreCase = true) }
-            lines.withIndex().filter { upgrade < 0 || it.index < upgrade }.flatMap { (index, line) ->
-                codeSpan.findAll(line).flatMap { unknownPaths(it.groupValues[1]) }.map { "$path:${index + 1} says \"$it\"" }
+        // The table of docs/upgrading.md names the old spellings on purpose.
+        val documents = listOf("README.md", "FEATURES.md").map(::File) + docsPages().filter { it.name != "upgrading.md" }
+        val offences = documents.flatMap { file ->
+            file.readLines().withIndex().flatMap { (index, line) ->
+                codeSpan.findAll(line).flatMap { unknownPaths(it.groupValues[1]) }.map { "${file.path}:${index + 1} says \"$it\"" }
             }
         }
 

@@ -26,7 +26,7 @@ class KdocExampleCompilationTest {
 
     /**
      * Pull every complete `kiteConfig { }` fence out of the KDoc, the README, the
-     * feature reference and the docs home page.
+     * feature reference and the docs pages.
      *
      * The documents are included because a wrong example there is exactly as
      * misleading as a wrong one in the KDoc, and nothing type-checks prose.
@@ -41,7 +41,7 @@ class KdocExampleCompilationTest {
             .sortedBy { it.name }
             .toList()
         assertTrue(kotlinSources.any { it.path.startsWith("kiteconfig-core") }, "the core sources were not scanned")
-        val documents = listOf("README.md", "FEATURES.md", "docs/index.md").map(::File)
+        val documents = listOf("README.md", "FEATURES.md").map(::File) + docsPages()
         documents.forEach { assertTrue(it.isFile, "missing document ${it.path}") }
         val sources = kotlinSources.asSequence() + documents.asSequence()
         sources

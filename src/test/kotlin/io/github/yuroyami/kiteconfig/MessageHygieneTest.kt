@@ -40,8 +40,8 @@ class MessageHygieneTest {
     )
 
     /**
-     * Retired spellings as the documents write them. `README.md` is not scanned, because
-     * its upgrade table names the old members on purpose.
+     * Retired spellings as the documents write them. `docs/upgrading.md` is not scanned,
+     * because its table names the old members on purpose.
      */
     private val retiredInDocs = listOf(
         "rewrite {", "ios.rewrite.", "logo { backgroundColor", "logo.backgroundColor", "onConflict",
@@ -50,9 +50,11 @@ class MessageHygieneTest {
 
     @Test
     fun `no reference document names a member that does not exist`() {
-        val offences = listOf("FEATURES.md", "docs/index.md", "toolchain/README.md").flatMap { path ->
-            File(path).readLines().withIndex().flatMap { (index, line) ->
-                retiredInDocs.filter { line.contains(it) }.map { "$path:${index + 1} says \"$it\"" }
+        val documents = listOf("README.md", "FEATURES.md", "toolchain/README.md").map(::File) +
+            docsPages().filter { it.name != "upgrading.md" }
+        val offences = documents.flatMap { file ->
+            file.readLines().withIndex().flatMap { (index, line) ->
+                retiredInDocs.filter { line.contains(it) }.map { "${file.path}:${index + 1} says \"$it\"" }
             }
         }
 

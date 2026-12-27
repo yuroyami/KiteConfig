@@ -12,8 +12,8 @@ migration before anyone writes code.
   loads AGP and KGP correctly.
 - Preserve unrelated working-tree changes. Never commit generated credentials,
   signing material, local SDK paths, recovery files or build output.
-- A public API change needs accurate KDoc, updates to README, FEATURES and
-  CHANGELOG, and a deliberate change to the checked-in Kotlin ABI baseline. The
+- A public API change needs accurate KDoc, updates to `docs/settings.md`,
+  FEATURES and CHANGELOG, and a deliberate change to the checked-in Kotlin ABI baseline. The
   ABI is the binary shape of the public API.
 - Code that needs no Gradle type lives in `kiteconfig-core`, in the package
   `io.github.yuroyami.kiteconfig.core`. It holds the platform rules and file

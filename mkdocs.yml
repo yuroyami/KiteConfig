@@ -72,4 +72,10 @@ plugins:
 
 nav:
   - Home: index.md
+  - Every setting: settings.md
+  - Debug builds: debug-builds.md
+  - Reading values back: reading-values.md
+  - How changes are applied: applying-changes.md
+  - Common questions: questions.md
+  - Upgrading: upgrading.md
   - API reference: https://yuroyami.github.io/KiteConfig/api/
